@@ -67,7 +67,16 @@ func redactBareURL(url string) string {
 		end = len(rest)
 	}
 	if next := schemePattern.FindStringIndex(rest[:end]); next != nil {
-		return redactUserinfo(scheme, rest[:next[0]]) + redactBareURL(rest[next[0]:])
+		first := rest[:next[0]]
+		host := strings.TrimRight(first, ",;|")
+		if i := strings.IndexByte(host, '/'); i >= 0 {
+			host = host[:i]
+		}
+		if !strings.Contains(host, "@") && mayHoldPassword(host, "") {
+			// "user:password," without a host. The check above saw the colon of the next scheme instead.
+			return scheme + "://" + RedactedPlaceholder + first[len(strings.TrimRight(first, ",;|")):] + redactBareURL(rest[next[0]:])
+		}
+		return redactUserinfo(scheme, first) + redactBareURL(rest[next[0]:])
 	}
 	if end+1 < len(rest) {
 		rest = rest[:end+1] + RedactedPlaceholder

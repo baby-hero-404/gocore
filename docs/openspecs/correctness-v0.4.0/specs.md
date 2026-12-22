@@ -21,6 +21,7 @@ Claim names, checked by `NewJWTValidator` and `NewJWTSigner`:
 | `IDClaim` or `RolesClaim` is `iss`, `aud`, `exp`, `nbf`, `iat` or `typ` | error |
 | the same claim for both, counting the default lookups (`IDClaim: "role"` alone, `RolesClaim: "id"` alone) | error |
 | `RolesClaim: "sub"` | error, the signer always writes the user id there |
+| a claim name that is blank or has white space around it | error |
 
 Numbers in `Identity.Metadata` are `float64`.
 
@@ -37,6 +38,7 @@ Numbers in `Identity.Metadata` are `float64`.
 | URL whose password contains an unescaped `/`, `?` or `#` | everything after the scheme redacted |
 | URL with a port and a later `@` (`app:1234/x@db`, also `https://h:8443/@name`) | everything after the scheme redacted |
 | several URLs without white space between them (`https://a/x,https://u:p@b/y`) | each redacted; all of it when the first has a port and an `@` follows |
+| `https://user:password,https://b/y`, credentials without a host | the credentials redacted |
 | `slog.LogValuer` | resolved first, then the same rules, also with `WithHandler` |
 | group under a sensitive key, also from a `slog.LogValuer`, `WithGroup` or with `SanitizeAttr` as `ReplaceAttr` | every member redacted at any depth, except listed token counters |
 | URL under another key | unchanged |
@@ -53,7 +55,7 @@ Numbers in `Identity.Metadata` are `float64`.
 | `257` in a `uint8`, `-1` in a `uint`, `80.5` or `1e30` in an `int`, also in lists and maps | type error on the field, code 1000 |
 | whole number written as a float | accepted |
 | JSON fraction that rounds to a whole number (`8.0000000000000001`), also in lists and maps | integer field: type error; elsewhere the `float64`. YAML and TOML: read as the rounded number |
-| the same fraction in an `any` that already holds an integer | type error |
+| the same fraction in an `any` that already holds an integer | type error on the field |
 | field with only a `json` tag | read by that name from files and variables; a file key equal to the field name still works |
 | JSON or YAML integer above 2^53 | the same integer |
 | integer outside the field's range by one (`-9223372036854775809` in an `int64`) | type error |
@@ -102,7 +104,8 @@ Numbers in `Identity.Metadata` are `float64`.
 | SQLSTATE 23503 (PostgreSQL) | `CodeConflict` (409) |
 | `gorm.ErrForeignKeyViolated` (`TranslateError`; MySQL, SQLite) | `CodeConflict` (409) |
 | `net.OpError` read timeout | `CodeTimeout` (504); `IsUnavailable` is false |
-| closed pool or pgx connection, MySQL `ErrInvalidConn`, also wrapped | `CodeUnavailable` (503) |
+| `net.OpError` or DNS error of a canceled context | `CodeDatabaseError` (500); `IsUnavailable` false |
+| closed `database/sql` or pgxpool pool, closed pgx connection, MySQL `ErrInvalidConn`, also wrapped | `CodeUnavailable` (503) |
 | server error whose text is or contains `conn closed`, with or without a SQLSTATE, including `*mysql.MySQLError` | `CodeDatabaseError` (500) |
 
 ## Known limitations (non-blocking)

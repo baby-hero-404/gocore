@@ -495,13 +495,38 @@ func TestRecoveryMiddleware_InvalidStatusIsA500(t *testing.T) {
 func TestRecoveryMiddleware_InvalidStatusWithErrorWriter(t *testing.T) {
 	captureLogs(t)
 	noBody := func(w http.ResponseWriter, _ *http.Request, _ error) { w.WriteHeader(http.StatusTeapot) }
-	for name, write := range map[string]stdres.ErrorWriter{"body": customWriter, "no body": noBody} {
+	flush := func(w http.ResponseWriter, _ *http.Request, _ error) {
+		w.WriteHeader(http.StatusTeapot)
+		_ = http.NewResponseController(w).Flush()
+		_, _ = io.WriteString(w, "late")
+	}
+	for name, write := range map[string]stdres.ErrorWriter{"body": customWriter, "no body": noBody, "flush first": flush} {
 		srv := mustNew(t, Config{}, WithErrorWriter(write))
 		srv.Engine().GET("/x", func(c *gin.Context) { c.String(99, "x") })
 		w := httptest.NewRecorder()
 		srv.Engine().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/x", nil))
 		if w.Code != http.StatusTeapot || strings.Contains(w.Body.String(), "x") {
 			t.Errorf("%s: got %d %q", name, w.Code, w.Body.String())
+		}
+	}
+}
+
+// The outer middleware must see that the response was sent, also when the ErrorWriter wrote no body.
+func TestRecoveryMiddleware_AnswerIsSentWithoutABody(t *testing.T) {
+	captureLogs(t)
+	for name, value := range map[string]any{"panic": "boom", "abort that cannot close": http.ErrAbortHandler} {
+		written := false
+		engine := gin.New()
+		engine.Use(
+			func(c *gin.Context) { c.Next(); written = c.Writer.Written() },
+			ErrorWriterMiddleware(func(w http.ResponseWriter, _ *http.Request, _ error) { w.WriteHeader(http.StatusTeapot) }),
+			RecoveryMiddleware(),
+		)
+		engine.GET("/x", func(*gin.Context) { panic(value) })
+		w := httptest.NewRecorder()
+		engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/x", nil))
+		if !written || w.Code != http.StatusTeapot {
+			t.Errorf("%s: written = %v, status = %d", name, written, w.Code)
 		}
 	}
 }

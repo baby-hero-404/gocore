@@ -13,7 +13,7 @@ Correctness fixes and safe defaults. Background: `docs/openspecs/correctness-v0.
   `OAuth2Validator` also rejects a userinfo response without an id.
   **Migration:** handle the error; reissue tokens that never expire.
 - **`iam.NewJWTValidator` and `NewJWTSigner` reject conflicting claim names**: `IDClaim` or `RolesClaim` set to `iss`, `aud`, `exp`, `nbf`,
-  `iat` or `typ`, or one claim holding both the id and the roles. With `IDClaim: "typ"` every user got the same id.
+  `iat` or `typ`, a name with white space around it, or one claim holding both the id and the roles. With `IDClaim: "typ"` every user got the same id.
   **Migration:** use another claim name; with `IDClaim: "role"` or `"roles"` also set `RolesClaim`.
 - **`iam` user ids are a non-blank string or an integer.** Integers are kept exactly (they were rounded above 2^53, so two users
   could share an identity), a numeric `id` is accepted as well as a numeric `sub`, and a numeric `sub` now wins over `id`.
@@ -51,7 +51,7 @@ Correctness fixes and safe defaults. Background: `docs/openspecs/correctness-v0.
 - Custom error format: `httpserver.WithErrorWriter`, `httpmw.ErrorWriter`, `stdres.WithErrorWriter`. It covers recovery, `stdgin.Error`,
   `stdres.WriteError`, `iamgin` and `iamhttp`. `stdres.RenderError` and `stdgin.RenderError` respond without logging.
 - `database.SQLState` and `database.IsUnavailable` (lost or refused connections, closed pools, MySQL's `invalid connection`; not
-  read timeouts or failed statements).
+  read timeouts, canceled requests or failed statements).
 - `env`: `min` and `max` tags for numbers and durations, and `WithAllowEmpty`.
 - `httpmw.LogPanic`, `httpmw.CloseConnection` and `httpmw.DiscardBodyHeaders`, shared by both recovery middleware, and
   `httpmw.LogAbortedRequest`.

@@ -3,8 +3,10 @@ package iam
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -254,6 +256,42 @@ func TestOAuth2Validator_ErrorsOmitTheURL(t *testing.T) {
 		_, err := NewOAuth2Validator(OAuth2Config{UserInfoURL: target}).Validate(context.Background(), "t")
 		if err == nil || strings.Contains(err.Error(), "hunter2") {
 			t.Errorf("%s: got %v, want an error without the URL", name, err)
+		}
+	}
+}
+
+type failingTransport struct{ err error }
+
+func (f failingTransport) RoundTrip(*http.Request) (*http.Response, error) { return nil, f.err }
+
+// http.Client adds its own url.Error around the one of the transport.
+func TestOAuth2Validator_NestedURLErrors(t *testing.T) {
+	cause := errors.New("refused")
+	const secret = "https://proxy/?key=hunter2"
+	for name, transportErr := range map[string]error{
+		"nested":         &url.Error{Op: "Get", URL: secret, Err: cause},
+		"nested wrapped": fmt.Errorf("proxy: %w", &url.Error{Op: "Get", URL: secret, Err: &url.Error{Op: "Get", URL: secret, Err: cause}}),
+		"no cause":       &url.Error{Op: "Get", URL: secret},
+	} {
+		t.Run(name, func(t *testing.T) {
+			client := &http.Client{Transport: failingTransport{transportErr}}
+			_, err := NewOAuth2Validator(OAuth2Config{UserInfoURL: "https://idp/me?key=hunter2"}, client).Validate(context.Background(), "t")
+			if err == nil || strings.Contains(err.Error(), "hunter2") {
+				t.Fatalf("got %v, want an error without the URL", err)
+			}
+			if name != "no cause" && !errors.Is(err, cause) {
+				t.Errorf("got %v, want the cause kept", err)
+			}
+		})
+	}
+}
+
+func TestJWTConfig_RejectsBlankClaimNames(t *testing.T) {
+	for _, name := range []string{" ", "\t", " uid", "uid "} {
+		for _, cfg := range []JWTConfig{{Secret: "s", IDClaim: name}, {Secret: "s", RolesClaim: name}} {
+			if _, err := NewJWTValidator(cfg); err == nil {
+				t.Errorf("%+v: expected an error", cfg)
+			}
 		}
 	}
 }

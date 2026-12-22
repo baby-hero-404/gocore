@@ -37,7 +37,7 @@ func jsonTagKeys(from, to reflect.Value) (any, error) {
 	for i := range to.NumField() {
 		field := to.Type().Field(i)
 		name := jsonName(field)
-		if name == "" || name == "-" || field.Tag.Get("mapstructure") != "" || strings.EqualFold(name, field.Name) {
+		if !field.IsExported() || name == "" || name == "-" || field.Tag.Get("mapstructure") != "" || strings.EqualFold(name, field.Name) {
 			continue
 		}
 		for key, value := range section {
@@ -147,7 +147,7 @@ func allocateSections(v *viper.Viper, val reflect.Value, parentPath string) {
 
 // sectionIsSet reports whether a source sets any value of the nested struct type t at path.
 func sectionIsSet(v *viper.Viper, path string, t reflect.Type) bool {
-	for _, f := range leafFields([]string{path}, t) {
+	for _, f := range leafFields([]string{path}, nil, t) {
 		if v.IsSet(f.key) {
 			return true
 		}

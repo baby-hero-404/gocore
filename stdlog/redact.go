@@ -117,6 +117,9 @@ func (h *RedactingHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
 // WithGroup returns a handler with the given group name applied. Under a sensitive name every later
 // attribute is redacted, like the members of a slog.Group.
 func (h *RedactingHandler) WithGroup(name string) slog.Handler {
+	if name == "" { // required by slog.Handler
+		return h
+	}
 	return &RedactingHandler{inner: h.inner.WithGroup(name), groups: append(slices.Clone(h.groups), name)}
 }
 

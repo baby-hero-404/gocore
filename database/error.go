@@ -78,7 +78,8 @@ func SQLState(err error) string {
 }
 
 // IsUnavailable reports whether err means the database cannot be reached or refuses connections, as
-// opposed to a failed or slow statement. An expired context alone is not reported.
+// opposed to a failed or slow statement. An expired context alone is not reported, nor is a connection
+// attempt, read or write that the caller canceled.
 func IsUnavailable(err error) bool {
 	if err == nil {
 		return false
@@ -96,25 +97,27 @@ func IsUnavailable(err error) bool {
 			return true
 		}
 	}
-	var opErr *net.OpError
-	var dnsErr *net.DNSError
-	if errors.As(err, &opErr) && (opErr.Op == "dial" || !opErr.Timeout()) { // a read timeout is a slow statement
-		return true
-	}
-	if errors.As(err, &dnsErr) {
-		return true
+	if !errors.Is(err, context.Canceled) { // the caller gave up, which says nothing about the server
+		var opErr *net.OpError
+		var dnsErr *net.DNSError
+		if errors.As(err, &opErr) && (opErr.Op == "dial" || !opErr.Timeout()) { // a read timeout is a slow statement
+			return true
+		}
+		if errors.As(err, &dnsErr) {
+			return true
+		}
 	}
 	return hasConnectionSentinel(err)
 }
 
-// hasConnectionSentinel reports whether err wraps one of the connection errors that database/sql, pgx and
+// hasConnectionSentinel reports whether err wraps one of the connection errors that database/sql, pgx, pgxpool and
 // the MySQL driver create with errors.New. The core package may not import the drivers, so it compares
 // their text, and only on errors of that plain type: an error sent by the server has a type of its own,
 // so a statement whose message happens to be the same text does not match.
 func hasConnectionSentinel(err error) bool {
 	if reflect.TypeOf(err) == reflect.TypeOf(errors.New("")) {
 		switch err.Error() {
-		case "sql: database is closed", "conn closed", "invalid connection":
+		case "sql: database is closed", "conn closed", "closed pool", "invalid connection":
 			return true
 		}
 		return false

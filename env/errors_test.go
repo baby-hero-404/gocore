@@ -358,6 +358,37 @@ func TestLoad_RoundedJSONFractionsInPresetInterfaces(t *testing.T) {
 			if (err != nil) != (tt.want == nil) || (err == nil && cfg.N != tt.want) {
 				t.Errorf("got %#v, %v; want %#v", cfg.N, err, tt.want)
 			}
+			var se *stderr.Error
+			if err != nil && (!errors.As(err, &se) || len(se.Details) != 1 || se.Details[0].Field != "n" || se.Details[0].Tag != "type") {
+				t.Errorf("got %+v, want one type problem on n", err)
+			}
 		})
+	}
+}
+
+func TestLoad_NamesTheFieldBehindAPresetInterface(t *testing.T) {
+	type section struct {
+		Any  any   `mapstructure:"any"`
+		List []any `mapstructure:"list"`
+	}
+	type config struct {
+		Section  section  `mapstructure:"section"`
+		Pointer  *section `mapstructure:"pointer"`
+		Unset    *section `mapstructure:"unset"`
+		Required string   `mapstructure:"required" required:"true"`
+	}
+	cfg := config{Section: section{Any: 1, List: []any{"x", 1}}, Pointer: &section{Any: uint8(1)}}
+	const n = "8.0000000000000001"
+	file := writeFile(t, t.TempDir(), "c.json", `{"section": {"any": `+n+`, "list": ["y", `+n+`]}, "pointer": {"any": `+n+`}, "unset": {"any": `+n+`}}`)
+	var se *stderr.Error
+	if err := Load("svc", &cfg, WithConfigFile(file)); !errors.As(err, &se) {
+		t.Fatalf("got %v", err)
+	}
+	var fields []string
+	for _, d := range se.Details {
+		fields = append(fields, d.Field+" "+d.Tag)
+	}
+	if want := []string{"section.any type", "section.list type", "pointer.any type", "required required"}; !slices.Equal(fields, want) {
+		t.Errorf("got %q, want %q", fields, want)
 	}
 }

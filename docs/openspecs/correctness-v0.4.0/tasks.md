@@ -65,3 +65,12 @@ Sixth review:
 - [x] 45. `httpmw`, `httpserver`: 500 for an invalid status; `Host` zones with brackets
 - [x] 46. README files, CHANGELOG, ADR
 - [x] 47. `make verify` after the sixth review
+
+Seventh review:
+
+- [x] 48. `env`: field name for values rejected by a preset interface, tags of unexported fields
+- [x] 49. `iam`: nested `url.Error` causes, blank claim names
+- [x] 50. `database`: canceled network errors, closed pgxpool
+- [x] 51. `httpserver`: flushed and body-less error answers
+- [x] 52. `stdlog`: `WithGroup("")`, credentials without a host before a comma
+- [x] 53. `make verify` after the seventh review

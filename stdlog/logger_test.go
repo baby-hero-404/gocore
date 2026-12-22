@@ -223,6 +223,9 @@ func TestLogger_RedactsURLsInErrors(t *testing.T) {
 		{"comma-separated, digits before an unescaped ?", slog.String("error", "https://a/x,https://app:12?hunter2@b"), "https://a/x,https://[REDACTED]"},
 		{"comma-separated after a port", slog.String("error", "https://a:80/x,https://app:hunter2@b"), "https://[REDACTED]"},
 		{"comma-separated after a query", slog.String("error", "https://a/x?y,https://app:hunter2@b"), "https://a/x?[REDACTED]"},
+		{"comma-separated, credentials without a host", slog.String("error", "https://app:hunter2,https://b/y"), "https://[REDACTED],https://b/y"},
+		{"comma-separated, unescaped / and no host", slog.String("error", "https://app:pa/hunter2,https://b/y"), "https://[REDACTED]"},
+		{"comma-separated ports", slog.String("error", "https://a:80,https://b:81/x?hunter2"), "https://a:80,https://b:81/x?[REDACTED]"},
 		{"URL in a path", slog.String("error", `Get "https://a/fetch/https://app:hunter2@b/x": EOF`), `"https://a/fetch/https://[REDACTED]@b/x": EOF`},
 		{"inside a group", slog.Group("g", slog.String("error", query)), "?[REDACTED]"},
 		{"no URL", slog.String("error", "what? a@b"), "what? a@b"},
@@ -331,5 +334,12 @@ func TestLogger_RedactsInsideWithGroup(t *testing.T) {
 		if got := buf.String() + fmt.Sprint(plain); strings.Contains(got, "hunter2") || !strings.Contains(got, RedactedPlaceholder) {
 			t.Errorf("%s: got %s", name, got)
 		}
+	}
+}
+
+func TestRedactingHandler_EmptyGroupIsTheReceiver(t *testing.T) {
+	h := NewRedactingHandler(slog.DiscardHandler)
+	if got := h.WithGroup(""); got != slog.Handler(h) {
+		t.Errorf("got %v, want the receiver", got)
 	}
 }

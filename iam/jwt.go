@@ -116,6 +116,9 @@ func checkClaimNames(cfg JWTConfig) error {
 		rolesClaims = defaultRolesClaims
 	}
 	for _, name := range slices.Concat(idClaims, rolesClaims) {
+		if name != strings.TrimSpace(name) {
+			return stderr.NewInternal("jwt: a claim name is blank or has white space around it")
+		}
 		switch name {
 		case "iss", "aud", "exp", "nbf", "iat", "typ":
 			return stderr.NewInternal("jwt: claim " + name + " has a fixed meaning and cannot hold the user id or roles")

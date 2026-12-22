@@ -98,12 +98,15 @@ func (v *OAuth2Validator) Validate(ctx context.Context, token string) (Identity,
 	}, nil
 }
 
-// withoutURL drops the url.Error around err: its text holds the full userinfo URL, whose query may
-// contain a key.
+// withoutURL drops every url.Error around and inside err: their text holds a full URL, whose query may
+// contain a key. The result is never nil.
 func withoutURL(err error) error {
 	var urlErr *url.Error
-	if errors.As(err, &urlErr) {
-		return urlErr.Err
+	for errors.As(err, &urlErr) {
+		if urlErr.Err == nil {
+			return errors.New("request failed without a cause")
+		}
+		err = urlErr.Err
 	}
 	return err
 }

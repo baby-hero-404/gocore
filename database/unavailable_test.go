@@ -52,6 +52,19 @@ func TestSQLState(t *testing.T) {
 	}
 }
 
+// canceledDial returns the error of a dial whose context was canceled.
+func canceledDial(t *testing.T) error {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", "127.0.0.1:1")
+	if err == nil {
+		_ = conn.Close()
+		t.Fatal("expected an error")
+	}
+	return err
+}
+
 func TestIsUnavailable(t *testing.T) {
 	closed, err := sql.Open("sqlite3", ":memory:")
 	if err != nil {
@@ -77,6 +90,11 @@ func TestIsUnavailable(t *testing.T) {
 		{"dial error", &net.OpError{Op: "dial", Err: errors.New("no route to host")}, true},
 		{"dial timeout", &net.OpError{Op: "dial", Err: syscall.ETIMEDOUT}, true},
 		{"read timeout is a slow statement", &net.OpError{Op: "read", Err: os.ErrDeadlineExceeded}, false},
+		{"canceled read", &net.OpError{Op: "read", Err: context.Canceled}, false},
+		{"canceled write, wrapped", fmt.Errorf("exec: %w", &net.OpError{Op: "write", Err: context.Canceled}), false},
+		{"canceled dial", canceledDial(t), false},
+		{"canceled, but the server refused", errors.Join(context.Canceled, syscall.ECONNREFUSED), true},
+		{"closed pgxpool", fmt.Errorf("acquire: %w", errors.New("closed pool")), true},
 		{"dns error", &net.DNSError{Err: "no such host"}, true},
 		{"closed pool", closed.PingContext(context.Background()), true},
 		{"statement error mentioning a closed connection", messageErr{"42601", `syntax error at "x": conn closed`}, false},

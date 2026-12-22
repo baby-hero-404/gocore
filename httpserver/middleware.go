@@ -79,9 +79,7 @@ func RecoveryMiddleware() gin.HandlerFunc {
 				c.Writer = &unsentWriter{ResponseWriter: writer, raw: raw, status: http.StatusInternalServerError, size: -1}
 			}
 			if !c.Writer.Written() {
-				httpmw.DiscardBodyHeaders(c.Writer.Header())
-				stdgin.RenderError(c, internalErr)
-				c.Writer.WriteHeaderNow() // an ErrorWriter may answer without a body
+				answerError(c, internalErr)
 			}
 		}()
 		c.Next()
@@ -89,6 +87,13 @@ func RecoveryMiddleware() gin.HandlerFunc {
 			writer.WriteHeaderNow() // Gin would send it after the last middleware, where nothing recovers
 		}
 	}
+}
+
+// answerError sends err as the whole response in place of the one the handler was preparing.
+func answerError(c *gin.Context, err error) {
+	httpmw.DiscardBodyHeaders(c.Writer.Header())
+	stdgin.RenderError(c, err)
+	c.Writer.WriteHeaderNow() // an ErrorWriter may answer without a body
 }
 
 // refusedStatus reports whether w has a status that net/http refuses with a panic before sending anything.
@@ -121,6 +126,12 @@ func (w *unsentWriter) Write(b []byte) (int, error) {
 	return n, err
 }
 
+// Flush sends the header first: Gin's would let net/http send a 200.
+func (w *unsentWriter) Flush() {
+	w.WriteHeaderNow()
+	_ = http.NewResponseController(w.raw).Flush() // like Gin's, it has no way to report an error
+}
+
 func (w *unsentWriter) WriteString(s string) (int, error) { return w.Write([]byte(s)) }
 func (w *unsentWriter) Status() int                       { return w.status }
 func (w *unsentWriter) Size() int                         { return w.size }
@@ -134,8 +145,7 @@ func abortRequest(c *gin.Context) {
 		stdlog.WithContext(c.Request.Context()).Warn("request aborted by handler but the connection cannot be closed",
 			"path", c.Request.URL.Path, "error", err.Error())
 		if !c.Writer.Written() {
-			httpmw.DiscardBodyHeaders(c.Writer.Header())
-			stdgin.RenderError(c, stderr.NewInternal("request aborted"))
+			answerError(c, stderr.NewInternal("request aborted"))
 			return
 		}
 	}

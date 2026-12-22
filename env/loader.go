@@ -75,7 +75,7 @@ func Load(prefix string, target any, opts ...Option) error {
 	}
 
 	// 3. Bind all struct keys recursively so Viper recognizes env vars even without a file
-	fields := leafFields(nil, val.Elem().Type())
+	fields := leafFields(nil, nil, val.Elem().Type())
 	for _, f := range fields {
 		_ = v.BindEnv(f.key)
 	}
@@ -107,7 +107,7 @@ func Load(prefix string, target any, opts ...Option) error {
 	decoded := val
 	if decodeErr != nil {
 		decoded = withSections(v, val.Elem())
-		undecodable = undecodableFields(v, o.prefix, fields)
+		undecodable = undecodableFields(v, o.prefix, fields, val.Elem())
 		for _, f := range undecodable {
 			skip[f.Field] = true
 		}
@@ -147,13 +147,14 @@ func envName(prefix, key string) string {
 
 // leafField is a configuration value: a struct field that is not itself a nested struct.
 type leafField struct {
-	key string // dotted path, e.g. "database.host"
-	typ reflect.Type
+	key   string // dotted path, e.g. "database.host"
+	index []int  // path for reflect.Value.FieldByIndex
+	typ   reflect.Type
 }
 
 // leafFields lists the values of struct type t recursively, so Viper can bind an environment variable
 // to each of them even without a config file.
-func leafFields(parentParts []string, t reflect.Type) []leafField {
+func leafFields(parentParts []string, parentIndex []int, t reflect.Type) []leafField {
 	if t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
@@ -170,15 +171,16 @@ func leafFields(parentParts []string, t reflect.Type) []leafField {
 		}
 
 		parts := append(slices.Clone(parentParts), key)
+		index := append(slices.Clone(parentIndex), i)
 		fieldType := field.Type
 		if fieldType.Kind() == reflect.Pointer {
 			fieldType = fieldType.Elem()
 		}
 
 		if fieldType.Kind() == reflect.Struct {
-			out = append(out, leafFields(parts, fieldType)...)
+			out = append(out, leafFields(parts, index, fieldType)...)
 		} else {
-			out = append(out, leafField{key: strings.Join(parts, "."), typ: fieldType})
+			out = append(out, leafField{key: strings.Join(parts, "."), index: index, typ: fieldType})
 		}
 	}
 	return out
@@ -186,8 +188,9 @@ func leafFields(parentParts []string, t reflect.Type) []leafField {
 
 // undecodableFields finds which fields made Unmarshal fail by decoding them one at a time, and which
 // nested structs the config file sets to a single value. The value is left out of the message because
-// it may be a secret.
-func undecodableFields(v *viper.Viper, prefix string, fields []leafField) []stderr.FieldError {
+// it may be a secret. Each field starts from its value in target, because an interface decides by the
+// value it holds what it accepts.
+func undecodableFields(v *viper.Viper, prefix string, fields []leafField, target reflect.Value) []stderr.FieldError {
 	var out []stderr.FieldError
 	seen := map[string]bool{}
 	for _, f := range fields {
@@ -201,10 +204,19 @@ func undecodableFields(v *viper.Viper, prefix string, fields []leafField) []stde
 				out = append(out, stderr.FieldError{Field: section, Message: section + " must be a section, not a single value", Tag: "type"})
 			}
 		}
-		if err := v.UnmarshalKey(f.key, reflect.New(f.typ).Interface(), strictNumbers); err != nil {
+		probe, typ := reflect.New(f.typ), f.typ
+		if preset, err := target.FieldByIndexErr(f.index); err == nil { // fails below a nil *struct
+			if preset = reflect.Indirect(preset); preset.IsValid() {
+				probe.Elem().Set(preset)
+			}
+		}
+		if typ.Kind() == reflect.Interface && !probe.Elem().IsNil() {
+			typ = probe.Elem().Elem().Type()
+		}
+		if err := v.UnmarshalKey(f.key, probe.Interface(), strictNumbers); err != nil {
 			out = append(out, stderr.FieldError{
 				Field:   f.key,
-				Message: fmt.Sprintf("%s must be a valid %s", envName(prefix, f.key), f.typ),
+				Message: fmt.Sprintf("%s must be a valid %s", envName(prefix, f.key), typ),
 				Tag:     "type",
 			})
 		}

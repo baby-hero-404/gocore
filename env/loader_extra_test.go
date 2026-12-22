@@ -312,3 +312,17 @@ hidden: h
 		}
 	})
 }
+
+func TestLoad_IgnoresTagsOfUnexportedFields(t *testing.T) {
+	// Built by reflection because go vet rejects a json tag on an unexported field in source.
+	cfg := reflect.New(reflect.StructOf([]reflect.StructField{
+		{Name: "hidden", PkgPath: "example.com/x", Type: reflect.TypeFor[string](), Tag: `json:"region"`},
+		{Name: "Region", Type: reflect.TypeFor[string]()},
+	}))
+	if err := Load("svc", cfg.Interface(), WithConfigFile(writeFile(t, t.TempDir(), "c.yaml", "region: eu"))); err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.Elem().FieldByName("Region").String(); got != "eu" {
+		t.Errorf("Region = %q, want eu", got)
+	}
+}
