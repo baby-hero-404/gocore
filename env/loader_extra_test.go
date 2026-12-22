@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/baby-hero-404/gocore/stderr"
@@ -115,7 +116,7 @@ func TestLoad_EnvFileParsing(t *testing.T) {
 	t.Setenv("ENVF_KEEP", "from-process")
 	file := writeFile(t, t.TempDir(), "x.env", "# comment\n\nENVF_NAME=\"quoted\"\nENVF_PORT = 99\nENVF_KEEP=from-file\nnot a pair\n")
 
-	if err := loadDotEnv(file); err != nil {
+	if err := loadDotEnv(file, false); err != nil {
 		t.Fatal(err)
 	}
 	tests := map[string]string{"ENVF_NAME": "quoted", "ENVF_PORT": "99", "ENVF_KEEP": "from-process"}
@@ -202,12 +203,13 @@ func TestFieldTagKey(t *testing.T) {
 		A string `mapstructure:"a_map,omitempty"`
 		B string `json:"b_json,omitempty"`
 		C string
+		D string `json:",omitempty"`
 	}
 	typ := reflect.TypeOf(s{})
 	tests := []struct {
 		idx  int
 		want string
-	}{{0, "a_map"}, {1, "b_json"}, {2, "c"}}
+	}{{0, "a_map"}, {1, "b_json"}, {2, "c"}, {3, "d"}}
 	for _, tt := range tests {
 		if got := fieldTagKey(typ.Field(tt.idx)); got != tt.want {
 			t.Errorf("field %d key = %q, want %q", tt.idx, got, tt.want)
@@ -237,4 +239,76 @@ func TestIsZeroValue(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestLoad_JSONTags(t *testing.T) {
+	type pool struct {
+		MaxOpen int `json:"max_open" max:"10"`
+	}
+	type config struct {
+		MaxWorkers int    `json:"max_workers" max:"8"`
+		LogLevel   string `json:"logLevel,omitempty"`
+		Region     string `json:",omitempty"`
+		Both       string `mapstructure:"both_map" json:"both_json"`
+		Pool       pool   `json:"db_pool"`
+		PoolP      *pool  `json:"db_pool_p"`
+		Pools      []pool `json:"pool_list"`
+		Hidden     string `json:"-"`
+	}
+	want := config{
+		MaxWorkers: 3, LogLevel: "debug", Region: "eu", Both: "b", Pool: pool{4}, PoolP: &pool{5},
+	}
+	t.Run("environment", func(t *testing.T) {
+		for key, value := range map[string]string{
+			"MAX_WORKERS": "3", "LOGLEVEL": "debug", "REGION": "eu", "BOTH_MAP": "b", "BOTH_JSON": "wrong",
+			"DB_POOL_MAX_OPEN": "4", "DB_POOL_P_MAX_OPEN": "5",
+		} {
+			t.Setenv("SVC_"+key, value)
+		}
+		cfg := config{MaxWorkers: 1}
+		if err := Load("svc", &cfg); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(cfg, want) {
+			t.Errorf("got %+v, want %+v", cfg, want)
+		}
+	})
+	t.Run("file", func(t *testing.T) {
+		file := writeFile(t, t.TempDir(), "c.yaml", `
+max_workers: 3
+logLevel: debug
+region: eu
+both_map: b
+db_pool: {max_open: 4}
+db_pool_p: {max_open: 5}
+pool_list: [{max_open: 6}]
+hidden: h
+`)
+		want := want
+		want.Pools, want.Hidden = []pool{{6}}, "h"
+		var cfg config
+		if err := Load("svc", &cfg, WithConfigFile(file)); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(cfg, want) {
+			t.Errorf("got %+v, want %+v", cfg, want)
+		}
+	})
+	t.Run("field name still works, the tag wins", func(t *testing.T) {
+		for body, wantWorkers := range map[string]int{"maxworkers: 2": 2, "maxworkers: 2\nmax_workers: 3": 3} {
+			var cfg config
+			if err := Load("svc", &cfg, WithConfigFile(writeFile(t, t.TempDir(), "c.yaml", body))); err != nil || cfg.MaxWorkers != wantWorkers {
+				t.Errorf("%q: got %d, %v; want %d", body, cfg.MaxWorkers, err, wantWorkers)
+			}
+		}
+	})
+	t.Run("bounds and types check the configured value", func(t *testing.T) {
+		t.Setenv("SVC_MAX_WORKERS", "9")
+		t.Setenv("SVC_DB_POOL_MAX_OPEN", "x")
+		cfg := config{MaxWorkers: 1}
+		err := Load("svc", &cfg)
+		if err == nil || !strings.Contains(err.Error(), "SVC_MAX_WORKERS must be at most 8") || !strings.Contains(err.Error(), "SVC_DB_POOL_MAX_OPEN must be a valid int") {
+			t.Errorf("got %v", err)
+		}
+	})
 }

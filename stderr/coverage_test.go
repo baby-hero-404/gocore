@@ -55,8 +55,8 @@ func TestError_Accessors(t *testing.T) {
 		{"unavailable no cause", NewUnavailable("busy"), http.StatusServiceUnavailable, CodeUnavailable, "busy", nil},
 		{"internal with nil cause", NewInternal("oops", nil), http.StatusInternalServerError, CodeInternal, "oops", nil},
 		{"formatted", Newf(CodeNotFound, "user %d", 7), http.StatusNotFound, CodeNotFound, "user 7", nil},
-		{"wrap with message override", Wrap(CodeDatabaseError, cause, "query failed"), http.StatusInternalServerError, CodeDatabaseError, "query failed", cause},
-		{"wrap keeps cause text", Wrap(CodeTimeout, cause), http.StatusGatewayTimeout, CodeTimeout, "db down", cause},
+		{"wrap with message override", asError(t, Wrap(CodeDatabaseError, cause, "query failed")), http.StatusInternalServerError, CodeDatabaseError, "query failed", cause},
+		{"wrap without a message does not expose the cause", asError(t, Wrap(CodeTimeout, cause, "")), http.StatusGatewayTimeout, CodeTimeout, "GATEWAY_TIMEOUT", cause},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -69,7 +69,7 @@ func TestError_Accessors(t *testing.T) {
 			}
 		})
 	}
-	if Wrap(CodeInternal, nil) != nil {
+	if err := Wrap(CodeInternal, nil, "x"); err != nil {
 		t.Error("Wrap(nil) must return nil")
 	}
 }
@@ -83,5 +83,33 @@ func TestError_Is_CodeMatching(t *testing.T) {
 	}
 	if NewNotFound("a").Is(errors.New("plain")) {
 		t.Error("non-stderr target must not match")
+	}
+}
+
+func asError(t *testing.T, err error) *Error {
+	t.Helper()
+	var e *Error
+	if !errors.As(err, &e) {
+		t.Fatalf("got %T, want *Error", err)
+	}
+	return e
+}
+
+func TestError_WithMethodsDoNotModifyTheReceiver(t *testing.T) {
+	shared := NewValidation("invalid", FieldError{Field: "a"})
+	// Spare capacity would let two appends write to the same backing array.
+	shared.Details = append(make([]FieldError, 0, 4), shared.Details...)
+
+	first := shared.WithDetails(FieldError{Field: "b"}).WithKey("k1", 1).WithCause(errors.New("request 1"))
+	second := shared.WithDetails(FieldError{Field: "c"})
+
+	if len(shared.Details) != 1 || shared.Key != "" || shared.Args != nil || shared.Err != nil {
+		t.Errorf("shared error was modified: %+v", shared)
+	}
+	if len(first.Details) != 2 || first.Details[1].Field != "b" || first.Key != "k1" || first.Err == nil {
+		t.Errorf("first copy is wrong: %+v", first)
+	}
+	if len(second.Details) != 2 || second.Details[1].Field != "c" || second.Err != nil {
+		t.Errorf("second copy is wrong: %+v", second)
 	}
 }

@@ -8,8 +8,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -177,11 +179,18 @@ func TestWrapError(t *testing.T) {
 		{"nil", nil, 0},
 		{"record not found", gorm.ErrRecordNotFound, stderr.CodeNotFound},
 		{"duplicated key", gorm.ErrDuplicatedKey, stderr.CodeConflict},
+		{"translated foreign key violation", gorm.ErrForeignKeyViolated, stderr.CodeConflict},
 		{"invalid transaction", gorm.ErrInvalidTransaction, stderr.CodeInternal},
 		{"deadline exceeded", fmt.Errorf("query: %w", context.DeadlineExceeded), stderr.CodeTimeout},
 		{"network timeout", timeoutNetErr{}, stderr.CodeTimeout},
 		{"context canceled is a plain database error", context.Canceled, stderr.CodeDatabaseError},
 		{"anything else", errors.New("boom"), stderr.CodeDatabaseError},
+		{"unique violation", fmt.Errorf("insert: %w", stateErr("23505")), stderr.CodeConflict},
+		{"foreign key violation", stateErr("23503"), stderr.CodeConflict},
+		{"server shutting down", stateErr("57P01"), stderr.CodeUnavailable},
+		{"other server error", stateErr("42601"), stderr.CodeDatabaseError},
+		{"syntax error ending in conn closed", messageErr{"42601", "syntax error: conn closed"}, stderr.CodeDatabaseError},
+		{"connection refused", &net.OpError{Op: "dial", Err: syscall.ECONNREFUSED}, stderr.CodeUnavailable},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -224,4 +233,30 @@ func asStdErr(t *testing.T, err error) *stderr.Error {
 		t.Fatalf("expected *stderr.Error, got %T (%v)", err, err)
 	}
 	return se
+}
+
+// With TranslateError the SQLite and MySQL dialects return only GORM's sentinel, without a SQLSTATE.
+func TestWrapError_TranslatedSQLiteForeignKey(t *testing.T) {
+	dsn := fmt.Sprintf("file:dbfk%d?mode=memory&cache=shared&_foreign_keys=on", memSeq.Add(1))
+	db, err := Open(context.Background(), sqlite.Open(dsn), Config{DSN: dsn, LogLevel: "silent"}, WithGormConfig(&gorm.Config{TranslateError: true}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	conn := db.WithContext(context.Background())
+	for _, stmt := range []string{
+		"CREATE TABLE parents (id INTEGER PRIMARY KEY)",
+		"CREATE TABLE children (parent_id INTEGER REFERENCES parents(id))",
+	} {
+		if err := conn.Exec(stmt).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	err = conn.Exec("INSERT INTO children (parent_id) VALUES (1)").Error
+	if !errors.Is(err, gorm.ErrForeignKeyViolated) {
+		t.Fatalf("got %v, want the translated sentinel", err)
+	}
+	if got := codeOf(t, WrapError(err)); got != stderr.CodeConflict {
+		t.Errorf("code = %v, want CodeConflict (%v)", got, err)
+	}
 }

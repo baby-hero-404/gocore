@@ -37,13 +37,26 @@ func WriteNoContent(w http.ResponseWriter) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// WriteError responds with the standard error envelope for err.
-// A translator set on the request context via WithTranslator is applied.
+// WriteError logs err when it is a server error (see LogServerError) and responds with RenderError.
 func WriteError(w http.ResponseWriter, r *http.Request, err error) {
 	if err == nil {
 		return
 	}
-	LogUnclassified(r.Context(), err)
+	LogServerError(r.Context(), err)
+	RenderError(w, r, err)
+}
+
+// RenderError responds with err without logging it, for callers that already did. It uses the
+// ErrorWriter on the request context if there is one, otherwise the standard error envelope. A
+// translator set on the request context via WithTranslator is applied to the envelope.
+func RenderError(w http.ResponseWriter, r *http.Request, err error) {
+	if err == nil {
+		return
+	}
+	if write := ErrorWriterFromContext(r.Context()); write != nil {
+		write(w, r, err)
+		return
+	}
 	env, status := FromError(r.Context(), err)
 	WriteJSON(w, r, status, env)
 }

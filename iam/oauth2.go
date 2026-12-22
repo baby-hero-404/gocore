@@ -3,8 +3,10 @@ package iam
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -59,13 +61,13 @@ func (v *OAuth2Validator) Validate(ctx context.Context, token string) (Identity,
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, v.cfg.UserInfoURL, nil)
 	if err != nil {
-		return Identity{}, stderr.Wrap(stderr.CodeInternal, err, "failed to create userinfo request")
+		return Identity{}, stderr.Wrap(stderr.CodeInternal, withoutURL(err), "failed to create userinfo request")
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 
 	resp, err := v.httpClient.Do(req)
 	if err != nil {
-		return Identity{}, stderr.Wrap(stderr.CodeUnavailable, err, "failed to reach oauth2 provider")
+		return Identity{}, stderr.Wrap(stderr.CodeUnavailable, withoutURL(err), "failed to reach oauth2 provider")
 	}
 	defer func() { _ = resp.Body.Close() }()
 
@@ -73,14 +75,18 @@ func (v *OAuth2Validator) Validate(ctx context.Context, token string) (Identity,
 		return Identity{}, stderr.NewUnauthorized(fmt.Sprintf("oauth2 token rejected: status %d", resp.StatusCode)).WithKey(KeyUnauthenticated)
 	}
 
+	var body json.RawMessage
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		return Identity{}, stderr.Wrap(stderr.CodeInternal, err, "failed to parse userinfo response")
+	}
 	var payload map[string]any
-	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+	if err := json.Unmarshal(body, &payload); err != nil {
 		return Identity{}, stderr.Wrap(stderr.CodeInternal, err, "failed to parse userinfo response")
 	}
 
-	sub, _ := payload["sub"].(string)
+	sub := userID(body, "sub", "id")
 	if sub == "" {
-		sub, _ = payload["id"].(string)
+		return Identity{}, stderr.NewUnauthorized("userinfo response has no user id").WithKey(KeyUnauthenticated)
 	}
 
 	email, _ := payload["email"].(string)
@@ -90,4 +96,14 @@ func (v *OAuth2Validator) Validate(ctx context.Context, token string) (Identity,
 		Email:    email,
 		Metadata: payload,
 	}, nil
+}
+
+// withoutURL drops the url.Error around err: its text holds the full userinfo URL, whose query may
+// contain a key.
+func withoutURL(err error) error {
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		return urlErr.Err
+	}
+	return err
 }

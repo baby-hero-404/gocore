@@ -17,7 +17,6 @@
 package main
 
 import (
-    "github.com/baby-hero-404/gocore/stderr"
     "github.com/baby-hero-404/gocore/stdres/stdgin"
     "github.com/gin-gonic/gin"
 )
@@ -60,3 +59,9 @@ func createUser(w http.ResponseWriter, r *http.Request) {
     stdres.WriteCreated(w, r, user)
 }
 ```
+
+### Logging and a custom error format
+
+`WriteError` and `stdgin.Error` log every 5xx error once with its cause and request ID (`LogServerError`); clients only get the message. `RenderError` responds without logging.
+
+If your API contract has another error body, set an `ErrorWriter` once: `httpserver.WithErrorWriter(fn)` for Gin or `httpmw.ErrorWriter(fn)` for `net/http`.

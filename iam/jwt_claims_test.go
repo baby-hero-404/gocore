@@ -37,7 +37,7 @@ func TestJWTValidator_CustomClaimNames(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			tt.cfg.Secret = claimsTestSecret
-			id, err := NewJWTValidator(tt.cfg).Validate(context.Background(), tokenWith(t, tt.claims))
+			id, err := mustValidator(t, tt.cfg).Validate(context.Background(), tokenWith(t, tt.claims))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -90,7 +90,7 @@ func TestJWTTokenType(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := NewJWTValidator(tt.validator).Validate(ctx, tt.token)
+			_, err := mustValidator(t, tt.validator).Validate(ctx, tt.token)
 			if tt.ok {
 				if err != nil {
 					t.Fatalf("expected valid, got %v", err)
@@ -112,7 +112,7 @@ func TestJWTSigner_WritesConfiguredIDClaim(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, err := NewJWTValidator(cfg).Validate(context.Background(), tok)
+	id, err := mustValidator(t, cfg).Validate(context.Background(), tok)
 	if err != nil || id.ID != "u9" || len(id.Roles) != 1 || id.Roles[0] != "admin" {
 		t.Fatalf("round trip with custom claims failed: %+v %v", id, err)
 	}
@@ -122,7 +122,7 @@ func TestJWTSigner_WritesConfiguredIDClaim(t *testing.T) {
 }
 
 func TestJWTValidator_ConfiguredIDClaimIsRequired(t *testing.T) {
-	v := NewJWTValidator(JWTConfig{Secret: claimsTestSecret, IDClaim: "userId"})
+	v := mustValidator(t, JWTConfig{Secret: claimsTestSecret, IDClaim: "userId"})
 	tests := []struct {
 		name   string
 		claims jwt.MapClaims
@@ -138,8 +138,44 @@ func TestJWTValidator_ConfiguredIDClaimIsRequired(t *testing.T) {
 		})
 	}
 
-	// Without IDClaim the v0.2.0 behaviour stays: a token without any id still yields an Identity.
-	if id, err := NewJWTValidator(JWTConfig{Secret: claimsTestSecret}).Validate(context.Background(), tokenWith(t, jwt.MapClaims{"email": "x@y.z"})); err != nil || id.ID != "" {
-		t.Fatalf("default config must keep accepting id-less tokens: %+v %v", id, err)
+	_, err := mustValidator(t, JWTConfig{Secret: claimsTestSecret}).Validate(context.Background(), tokenWith(t, jwt.MapClaims{"email": "x@y.z"}))
+	unauthorized(t, err)
+}
+
+// The signer writes these claims itself, or one name would serve as both the user id and the roles.
+func TestJWTConfig_RejectsConflictingClaimNames(t *testing.T) {
+	tests := []struct {
+		name      string
+		id, roles string
+		ok        bool
+	}{
+		{"defaults", "", "", true},
+		{"custom names", "userId", "role", true},
+		{"sub as the id", "sub", "", true},
+		{"id as the roles when the user id is elsewhere", "uid", "id", true},
+		{"id is typ", "typ", "", false},
+		{"id is iss", "iss", "", false},
+		{"id is aud", "aud", "", false},
+		{"id is iat", "iat", "", false},
+		{"id is exp", "exp", "", false},
+		{"id is nbf", "nbf", "", false},
+		{"roles is typ", "", "typ", false},
+		{"roles is exp", "", "exp", false},
+		{"same claim", "uid", "uid", false},
+		{"id is a default roles claim", "role", "", false},
+		{"id is the other default roles claim", "roles", "", false},
+		{"id is an unused default roles claim", "role", "permissions", true},
+		{"roles is sub", "uid", "sub", false},
+		{"roles is a default id claim", "", "id", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := JWTConfig{Secret: claimsTestSecret, IDClaim: tt.id, RolesClaim: tt.roles, TokenType: "access"}
+			_, validatorErr := NewJWTValidator(cfg)
+			_, signerErr := NewJWTSigner(cfg)
+			if (validatorErr == nil) != tt.ok || (signerErr == nil) != tt.ok {
+				t.Errorf("validator err = %v, signer err = %v, want ok = %v", validatorErr, signerErr, tt.ok)
+			}
+		})
 	}
 }

@@ -99,7 +99,10 @@ func main() {
 	defer db.Close()
 
 	// Initialize HTTP Server (implements httpserver.Server interface)
-	srv := httpserver.New(cfg.Server)
+	srv, err := httpserver.New(cfg.Server)
+	if err != nil {
+		log.Fatalf("HTTP server configuration error: %v", err)
+	}
 	srv.Engine().Use(promgin.Middleware(prom.NewRecorder(nil)))
 	srv.Engine().GET("/metrics", promgin.Handler())
 

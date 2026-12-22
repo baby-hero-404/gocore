@@ -36,7 +36,7 @@ func (v *FirebaseValidator) Validate(ctx context.Context, tokenStr string) (iam.
 
 	token, err := v.client.VerifyIDToken(ctx, tokenStr)
 	if err != nil {
-		return iam.Identity{}, stderr.Wrap(stderr.CodeUnauthorized, err, "invalid or expired firebase token").WithKey(iam.KeyUnauthenticated)
+		return iam.Identity{}, stderr.NewUnauthorized("invalid or expired firebase token").WithKey(iam.KeyUnauthenticated).WithCause(err)
 	}
 
 	var email string

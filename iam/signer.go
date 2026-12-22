@@ -15,18 +15,11 @@ type JWTSigner struct {
 }
 
 // NewJWTSigner creates a JWTSigner. Only HMAC methods (HS256, HS384, HS512) are supported,
-// matching JWTValidator; an empty SigningMethod defaults to HS256.
+// matching JWTValidator; an empty SigningMethod defaults to HS256. It rejects the same claim names.
 func NewJWTSigner(cfg JWTConfig) (*JWTSigner, error) {
-	if strings.TrimSpace(cfg.Secret) == "" {
-		return nil, stderr.NewInternal("jwt signer: secret is required")
-	}
-	name := cfg.SigningMethod
-	if name == "" {
-		name = "HS256"
-	}
-	method, ok := jwt.GetSigningMethod(name).(*jwt.SigningMethodHMAC)
-	if !ok {
-		return nil, stderr.NewInternal("jwt signer: unsupported signing method " + name)
+	method, err := hmacMethod(cfg)
+	if err != nil {
+		return nil, err
 	}
 	return &JWTSigner{cfg: cfg, method: method}, nil
 }

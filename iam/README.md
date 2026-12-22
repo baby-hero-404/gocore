@@ -17,13 +17,19 @@
 package main
 
 import (
+    "log"
+    "os"
+
     "github.com/baby-hero-404/gocore/iam"
     "github.com/baby-hero-404/gocore/iam/iamgin"
     "github.com/gin-gonic/gin"
 )
 
 func main() {
-    validator := iam.NewJWTValidator(iam.JWTConfig{Secret: "supersecretkey"})
+    validator, err := iam.NewJWTValidator(iam.JWTConfig{Secret: os.Getenv("JWT_SECRET")})
+    if err != nil {
+        log.Fatal(err) // empty secret or unsupported signing method
+    }
 
     r := gin.Default()
     protected := r.Group("/api", iamgin.JWTMiddleware(validator))
@@ -61,6 +67,12 @@ adminGroup.GET("/users", listUsersHandler)
 
 > `iam` is framework-free (`BearerToken`, `Authorize`, validators). Gin glue is in `iam/iamgin`; Firebase is in `iam/firebase` so the Firebase SDK is only pulled in when used.
 
+A `JWTValidator` accepts only tokens signed with the configured HMAC method (HS256 by default) that carry `exp` and a user id.
+
+`ClockSkew` is the leeway for `exp` and `nbf`. `iat` is not checked, so a token issued by a server whose clock runs ahead is accepted.
+
+A user id is a non-blank string or an integer. Integers are kept digit for digit, so ids above 2^53 stay distinct; other forms (`1.5`, `1e3`, booleans, objects) count as missing. `OAuth2Validator` applies the same rule to `sub`, then `id`. Numbers in `Identity.Metadata` are still `float64`, so read the id from `Identity.ID`.
+
 ## Custom claims and token types
 
 `JWTConfig` can adapt to an existing token format and keep different kinds of token apart:
@@ -70,5 +82,5 @@ access := iam.JWTConfig{Secret: secret, IDClaim: "userId", RolesClaim: "role", T
 refresh := iam.JWTConfig{Secret: secret, IDClaim: "userId", RolesClaim: "role", TokenType: "refresh"}
 ```
 
-* `IDClaim` / `RolesClaim` choose the claim names; empty keeps the default lookup (`sub` then `id`, `roles` then `role`).
+* `IDClaim` / `RolesClaim` choose the claim names; empty keeps the default lookup (`sub` then `id`, `roles` then `role`). Constructors reject `iss`, `aud`, `exp`, `nbf`, `iat` and `typ`, and one claim used for both the id and the roles (counting the defaults, so `IDClaim: "role"` needs its own `RolesClaim`).
 * `TokenType` makes `JWTSigner` write a `typ` claim and `JWTValidator` reject tokens with another `typ`. **If a service issues more than one kind of token, set it on every signer and validator**; without it an access token and a refresh token signed with the same secret are interchangeable.

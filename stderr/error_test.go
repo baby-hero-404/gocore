@@ -44,10 +44,9 @@ func TestCode_HTTPStatus(t *testing.T) {
 
 func TestError_WrapAndUnwrap(t *testing.T) {
 	rootErr := errors.New("underlying db connection failed")
-	wrapped := Wrap(CodeDatabaseError, rootErr, "could not query user")
-
-	if wrapped == nil {
-		t.Fatal("expected non-nil wrapped error")
+	var wrapped *Error
+	if !errors.As(Wrap(CodeDatabaseError, rootErr, "could not query user"), &wrapped) {
+		t.Fatal("expected Wrap to return an *Error")
 	}
 
 	if wrapped.Code != CodeDatabaseError {
@@ -69,7 +68,7 @@ func TestError_WrapAndUnwrap(t *testing.T) {
 	}
 
 	// Test nil wrap
-	if Wrap(CodeInternal, nil) != nil {
+	if err := Wrap(CodeInternal, nil, "x"); err != nil {
 		t.Errorf("expected Wrap(code, nil) to return nil")
 	}
 }

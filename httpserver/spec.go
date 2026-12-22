@@ -11,7 +11,7 @@ type Server interface {
 	// Engine exposes the underlying Gin engine for registering routes.
 	Engine() *gin.Engine
 
-	// Start serves HTTP on the configured port and blocks until the server fails or ctx is
+	// Start serves HTTP on the configured address (or WithListener) and blocks until the server fails or ctx is
 	// cancelled. On cancellation it shuts down gracefully, giving in-flight requests up to
 	// Config.ShutdownTimeout, and returns nil. Request contexts inherit ctx's values (not its
 	// cancellation), so a graceful shutdown does not abort requests already running.

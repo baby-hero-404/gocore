@@ -34,3 +34,7 @@ if err := db.Find(&user).Error; err != nil {
     return stderr.Wrap(stderr.CodeDatabaseError, err, "database query failed")
 }
 ```
+
+`Wrap` returns `nil` for a nil error, and never uses the text of the wrapped error as the message, because messages are sent to clients. To add a key or details, build the error first: `stderr.New(code, message).WithKey(key).WithCause(err)`.
+
+The `With*` methods return a copy, so a package-level error value is safe to share between requests.

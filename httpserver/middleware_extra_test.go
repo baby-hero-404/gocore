@@ -32,7 +32,7 @@ func TestRequestLoggerMiddleware_LevelByStatus(t *testing.T) {
 	}{
 		{"success", http.StatusOK, "/r", "http request completed", "INFO"},
 		{"client error", http.StatusBadRequest, "/r", "http client error", "WARN"},
-		{"server error keeps the query string", http.StatusInternalServerError, "/r?id=7", "http request failed", "ERROR"},
+		{"server error", http.StatusInternalServerError, "/r?id=7", "http request failed", "ERROR"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -44,7 +44,10 @@ func TestRequestLoggerMiddleware_LevelByStatus(t *testing.T) {
 			engine.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, tt.path, nil))
 
 			out := buf.String()
-			for _, want := range []string{tt.wantMsg, tt.wantLvl, tt.path} {
+			if strings.Contains(out, "id=7") {
+				t.Errorf("log output %q must not contain the query string", out)
+			}
+			for _, want := range []string{tt.wantMsg, tt.wantLvl, `"path":"/r"`} {
 				if !strings.Contains(out, want) {
 					t.Errorf("log output %q does not contain %q", out, want)
 				}

@@ -86,15 +86,18 @@ func FromError(ctx context.Context, err error, translator ...Translator) (Envelo
 	}, http.StatusInternalServerError
 }
 
-// LogUnclassified logs err when it is not a *stderr.Error. FromError hides such errors from the
-// client behind a generic message, so this is the only place their text surfaces. Transport
-// adapters call it before responding.
-func LogUnclassified(ctx context.Context, err error) {
-	var stdErr *stderr.Error
-	if err == nil || errors.As(err, &stdErr) {
+// LogServerError logs err, including its cause, when it is answered with a 5xx status: a
+// *stderr.Error with such a code, or any unclassified error. The client never sees the cause, so this
+// is the only place it surfaces. Transport adapters call it before responding.
+func LogServerError(ctx context.Context, err error) {
+	if err == nil {
 		return
 	}
-	stdlog.WithContext(ctx).Error("unclassified error returned to client as internal server error", "error", err.Error())
+	var stdErr *stderr.Error
+	if errors.As(err, &stdErr) && stdErr.HTTPStatus() < http.StatusInternalServerError {
+		return
+	}
+	stdlog.WithContext(ctx).Error("request failed with a server error", "error", err.Error())
 }
 
 func requestIDFromContext(ctx context.Context) string {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -101,7 +102,7 @@ func TestJWTValidator_EnforcesConfiguredClaims(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := NewJWTValidator(tt.cfg).Validate(context.Background(), tt.token)
+			_, err := mustValidator(t, tt.cfg).Validate(context.Background(), tt.token)
 			if tt.ok {
 				if err != nil {
 					t.Fatalf("expected valid, got %v", err)
@@ -127,7 +128,7 @@ func TestJWTValidator_ClaimShapes(t *testing.T) {
 		{"single role claim", jwt.MapClaims{"sub": "u", "role": "admin", "exp": exp}, "u", []string{"admin"}},
 		{"roles array ignores non strings", jwt.MapClaims{"sub": "u", "roles": []any{"a", 5, "b"}, "exp": exp}, "u", []string{"a", "b"}},
 	}
-	v := NewJWTValidator(JWTConfig{Secret: secret})
+	v := mustValidator(t, JWTConfig{Secret: secret})
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			id, err := v.Validate(context.Background(), signWith(t, jwt.SigningMethodHS256, secret, tt.claims))
@@ -162,6 +163,10 @@ func TestOAuth2Validator_Cases(t *testing.T) {
 	}{
 		"ok-sub":   {200, `{"sub":"s1","email":"a@b.c"}`},
 		"ok-id":    {200, `{"id":"i1"}`},
+		"ok-num":   {200, `{"id":9007199254740993}`},
+		"bad-num":  {200, `{"id":1.5}`},
+		"no-id":    {200, `{"email":"a@b.c"}`},
+		"array":    {200, `["s1"]`},
 		"rejected": {403, ``},
 		"badjson":  {200, `{`},
 	}
@@ -185,6 +190,10 @@ func TestOAuth2Validator_Cases(t *testing.T) {
 	}{
 		{"sub claim", OAuth2Config{UserInfoURL: srv.URL}, "ok-sub", "s1", 0},
 		{"id claim fallback", OAuth2Config{UserInfoURL: srv.URL}, "ok-id", "i1", 0},
+		{"numeric id is kept exactly", OAuth2Config{UserInfoURL: srv.URL}, "ok-num", "9007199254740993", 0},
+		{"fractional id", OAuth2Config{UserInfoURL: srv.URL}, "bad-num", "", stderr.CodeUnauthorized},
+		{"no id", OAuth2Config{UserInfoURL: srv.URL}, "no-id", "", stderr.CodeUnauthorized},
+		{"body is not an object", OAuth2Config{UserInfoURL: srv.URL}, "array", "", stderr.CodeInternal},
 		{"blank token", OAuth2Config{UserInfoURL: srv.URL}, " ", "", stderr.CodeUnauthorized},
 		{"missing url", OAuth2Config{}, "ok-sub", "", stderr.CodeInternal},
 		{"provider rejects", OAuth2Config{UserInfoURL: srv.URL}, "rejected", "", stderr.CodeUnauthorized},
@@ -231,8 +240,20 @@ func TestJWTSigner_UnsignableMethod(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, err := NewJWTValidator(JWTConfig{Secret: "s", SigningMethod: "HS384", Issuer: "i", Audience: "a"}).Validate(context.Background(), tok)
+	id, err := mustValidator(t, JWTConfig{Secret: "s", SigningMethod: "HS384", Issuer: "i", Audience: "a"}).Validate(context.Background(), tok)
 	if err != nil || id.ID != "u" || id.Metadata["sid"] != "x" {
 		t.Fatalf("round trip with issuer/audience failed: %+v %v", id, err)
+	}
+}
+
+func TestOAuth2Validator_ErrorsOmitTheURL(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	refused := srv.URL
+	srv.Close()
+	for name, target := range map[string]string{"connection refused": refused + "/me?key=hunter2", "unparsable": "http://h:port/me?key=hunter2"} {
+		_, err := NewOAuth2Validator(OAuth2Config{UserInfoURL: target}).Validate(context.Background(), "t")
+		if err == nil || strings.Contains(err.Error(), "hunter2") {
+			t.Errorf("%s: got %v, want an error without the URL", name, err)
+		}
 	}
 }

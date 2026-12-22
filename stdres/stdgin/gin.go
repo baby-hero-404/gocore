@@ -51,9 +51,25 @@ func JSON(c *gin.Context, status int, data any) {
 	c.JSON(status, env)
 }
 
-// Error responds with a standardized error envelope and aborts the Gin context.
+// Error logs err when it is a server error (see stdres.LogServerError), responds with RenderError and
+// aborts the Gin context.
 func Error(c *gin.Context, err error) {
 	if err == nil {
+		return
+	}
+	stdres.LogServerError(requestContext(c), err)
+	RenderError(c, err)
+}
+
+// RenderError responds with err without logging it and aborts the Gin context. It uses the
+// stdres.ErrorWriter on the request context if there is one, otherwise the standard error envelope.
+func RenderError(c *gin.Context, err error) {
+	if err == nil {
+		return
+	}
+	if write := stdres.ErrorWriterFromContext(requestContext(c)); write != nil {
+		c.Abort()
+		write(c.Writer, c.Request, err)
 		return
 	}
 
@@ -64,7 +80,6 @@ func Error(c *gin.Context, err error) {
 		}
 	}
 
-	stdres.LogUnclassified(requestContext(c), err)
 	env, status := stdres.FromError(requestContext(c), err, ctxTranslator)
 	c.AbortWithStatusJSON(status, env)
 }

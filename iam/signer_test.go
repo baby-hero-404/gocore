@@ -17,7 +17,7 @@ func TestJWTSigner_RoundTripWithValidator(t *testing.T) {
 		t.Fatalf("Sign: %v", err)
 	}
 
-	id, err := NewJWTValidator(cfg).Validate(context.Background(), token)
+	id, err := mustValidator(t, cfg).Validate(context.Background(), token)
 	if err != nil {
 		t.Fatalf("Validate: %v", err)
 	}
@@ -50,7 +50,7 @@ func TestJWTSigner_ExpiredTokenRejected(t *testing.T) {
 	s, _ := NewJWTSigner(cfg)
 	token, _ := s.Sign("user-1", time.Nanosecond, nil)
 	time.Sleep(1100 * time.Millisecond)
-	if _, err := NewJWTValidator(cfg).Validate(context.Background(), token); err == nil {
+	if _, err := mustValidator(t, cfg).Validate(context.Background(), token); err == nil {
 		t.Error("expected expired token to be rejected")
 	}
 }

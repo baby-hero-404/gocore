@@ -138,7 +138,7 @@ func TestFromError_KeyArgsAndRequestID(t *testing.T) {
 	}
 }
 
-func TestLogUnclassified(t *testing.T) {
+func TestLogServerError(t *testing.T) {
 	var buf bytes.Buffer
 	prev := stdlog.Get()
 	stdlog.SetDefault(stdlog.New(stdlog.WithOutput(&buf)))
@@ -152,14 +152,15 @@ func TestLogUnclassified(t *testing.T) {
 	}{
 		{"plain error is logged", errors.New("pq: password authentication failed for user admin"), true},
 		{"wrapped plain error is logged", fmt.Errorf("repo: %w", errors.New("boom")), true},
-		{"classified error is not logged", stderr.NewInternal("db down"), false},
-		{"wrapped classified error is not logged", fmt.Errorf("svc: %w", stderr.NewNotFound("x")), false},
+		{"classified server error is logged", stderr.NewInternal("db down", errors.New("root cause")), true},
+		{"client error is not logged", stderr.NewConflict("taken"), false},
+		{"wrapped client error is not logged", fmt.Errorf("svc: %w", stderr.NewNotFound("x")), false},
 		{"nil is ignored", nil, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			buf.Reset()
-			LogUnclassified(ctx, tt.err)
+			LogServerError(ctx, tt.err)
 			if got := buf.Len() > 0; got != tt.wantLog {
 				t.Fatalf("logged = %v, want %v (%s)", got, tt.wantLog, buf.String())
 			}

@@ -1,13 +1,16 @@
 # Package `iamhttp`
 
-JWT authentication and Casbin authorization middleware for `net/http` routers (Chi, `http.ServeMux`, ...). It is the framework-neutral counterpart of `iamgin`; errors are written with the standard `stdres` envelope.
+JWT authentication and Casbin authorization middleware for `net/http` routers (Chi, `http.ServeMux`, ...). It is the framework-neutral counterpart of `iamgin`; errors are written with `stdres.WriteError`: the standard envelope, or your format with `httpmw.ErrorWriter`.
 
 ```go
-cfg := iam.JWTConfig{Secret: secret, TokenType: "access"}
+validator, err := iam.NewJWTValidator(iam.JWTConfig{Secret: secret, TokenType: "access"})
+if err != nil {
+    log.Fatal(err)
+}
 
 r := chi.NewRouter()
 r.Group(func(r chi.Router) {
-    r.Use(iamhttp.JWT(iam.NewJWTValidator(cfg)))     // 401 envelope when the token is missing/invalid
+    r.Use(iamhttp.JWT(validator))                    // 401 envelope when the token is missing/invalid
     r.Use(iamhttp.Casbin(enforcer))                  // 403 when the policy denies, 401 without identity
 
     r.Get("/projects/{id}", func(w http.ResponseWriter, req *http.Request) {

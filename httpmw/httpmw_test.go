@@ -169,7 +169,7 @@ func TestRequestLogger_LevelByStatus(t *testing.T) {
 	}{
 		{"implicit 200", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("ok")) }, "/a", "http request completed", "INFO", `"status":200`},
 		{"client error", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNotFound) }, "/b", "http client error", "WARN", `"status":404`},
-		{"server error with query", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) }, "/c?id=7", "http request failed", "ERROR", "/c?id=7"},
+		{"server error with query", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) }, "/c?id=7", "http request failed", "ERROR", `"path":"/c"`},
 		{"no write at all counts as 200", func(w http.ResponseWriter, r *http.Request) {}, "/d", "http request completed", "INFO", `"status":200`},
 		{"first WriteHeader wins", func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusCreated)
@@ -432,5 +432,25 @@ func TestRequestLogger_WithClientIP(t *testing.T) {
 	RequestLogger(WithClientIP(nil))(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})).ServeHTTP(httptest.NewRecorder(), req)
 	if !strings.Contains(logs.String(), `"client_ip":"10.0.0.2"`) {
 		t.Errorf("a nil resolver keeps the default: %s", logs.String())
+	}
+}
+
+func TestRequestLogger_WithQuery(t *testing.T) {
+	logs := captureLogs(t)
+	serve(RequestLogger(WithQuery())(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})), http.MethodGet, "/c?id=7", nil)
+	if !strings.Contains(logs.String(), `"path":"/c?id=7"`) {
+		t.Errorf("log %q must contain the query", logs.String())
+	}
+}
+
+func TestErrorWriter_AppliesToRecovery(t *testing.T) {
+	logs := captureLogs(t)
+	custom := ErrorWriter(func(w http.ResponseWriter, _ *http.Request, _ error) { http.Error(w, "custom", http.StatusTeapot) })
+	w := serve(custom(Recovery()(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic("boom") }))), http.MethodGet, "/", nil)
+	if w.Code != http.StatusTeapot || w.Body.String() != "custom\n" {
+		t.Errorf("got %d %q", w.Code, w.Body.String())
+	}
+	if strings.Count(logs.String(), "boom") == 0 || strings.Count(logs.String(), `"level":"ERROR"`) != 1 {
+		t.Errorf("the panic must be logged once, got %q", logs.String())
 	}
 }

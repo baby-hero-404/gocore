@@ -24,7 +24,7 @@ func generateTestToken(secret string, sub string, email string, roles []string, 
 
 func TestJWTMiddleware(t *testing.T) {
 	secret := "jwt-middleware-secret"
-	validator := iam.NewJWTValidator(iam.JWTConfig{Secret: secret})
+	validator := mustValidator(t, iam.JWTConfig{Secret: secret})
 
 	engine := gin.New()
 	engine.Use(JWTMiddleware(validator))
@@ -61,7 +61,7 @@ func TestJWTMiddleware(t *testing.T) {
 
 func TestJWTMiddleware_WithCookie(t *testing.T) {
 	secret := "jwt-cookie-secret"
-	validator := iam.NewJWTValidator(iam.JWTConfig{Secret: secret})
+	validator := mustValidator(t, iam.JWTConfig{Secret: secret})
 
 	engine := gin.New()
 	engine.Use(JWTMiddleware(validator, WithCookie("session")))
@@ -109,7 +109,7 @@ func TestJWTMiddleware_WithCookie(t *testing.T) {
 
 func TestJWTMiddleware_UnauthenticatedCarriesKey(t *testing.T) {
 	engine := gin.New()
-	engine.Use(JWTMiddleware(iam.NewJWTValidator(iam.JWTConfig{Secret: "s"}), WithCookie("session")))
+	engine.Use(JWTMiddleware(mustValidator(t, iam.JWTConfig{Secret: "s"}), WithCookie("session")))
 	engine.GET("/p", func(c *gin.Context) { c.String(http.StatusOK, "ok") })
 	for name, setup := range map[string]func(*http.Request){
 		"no credentials": func(*http.Request) {},
@@ -124,4 +124,13 @@ func TestJWTMiddleware_UnauthenticatedCarriesKey(t *testing.T) {
 			t.Errorf("%s: status=%d body=%s", name, w.Code, w.Body.String())
 		}
 	}
+}
+
+func mustValidator(t *testing.T, cfg iam.JWTConfig) *iam.JWTValidator {
+	t.Helper()
+	v, err := iam.NewJWTValidator(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v
 }

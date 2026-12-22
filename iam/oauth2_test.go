@@ -48,3 +48,12 @@ func TestOAuth2Validator(t *testing.T) {
 		t.Fatal("expected error for empty token, got nil")
 	}
 }
+
+func TestOAuth2Validator_ResponseWithoutIDIsRejected(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"email":"x@example.com"}`))
+	}))
+	defer server.Close()
+	_, err := NewOAuth2Validator(OAuth2Config{UserInfoURL: server.URL}).Validate(context.Background(), "token")
+	unauthorized(t, err)
+}

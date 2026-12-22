@@ -3,7 +3,82 @@
 All notable changes to gocore. Format follows [Keep a Changelog](https://keepachangelog.com/);
 gocore is pre-1.0, so a minor version may contain breaking changes. Each one lists a migration step.
 
-## [Unreleased]
+## [Unreleased] - planned as 0.4.0
+
+Correctness fixes and safe defaults. Background: `docs/openspecs/correctness-v0.4.0/`.
+
+### Changed (breaking)
+- **`iam.NewJWTValidator` returns `(*JWTValidator, error)`** and rejects an empty secret or a non-HMAC method.
+  An empty `SigningMethod` now means HS256 only. Tokens without `exp` or without a user id are rejected (401);
+  `OAuth2Validator` also rejects a userinfo response without an id.
+  **Migration:** handle the error; reissue tokens that never expire.
+- **`iam.NewJWTValidator` and `NewJWTSigner` reject conflicting claim names**: `IDClaim` or `RolesClaim` set to `iss`, `aud`, `exp`, `nbf`,
+  `iat` or `typ`, or one claim holding both the id and the roles. With `IDClaim: "typ"` every user got the same id.
+  **Migration:** use another claim name; with `IDClaim: "role"` or `"roles"` also set `RolesClaim`.
+- **`iam` user ids are a non-blank string or an integer.** Integers are kept exactly (they were rounded above 2^53, so two users
+  could share an identity), a numeric `id` is accepted as well as a numeric `sub`, and a numeric `sub` now wins over `id`.
+  Fractions and exponents are rejected. **Migration:** if you stored rounded ids above 2^53, map them to the exact ones.
+- **`httpserver.New` returns `(Server, error)`** and has safe defaults:
+  - CORS is off until `AllowOrigins` is set (it was `*`). **Migration:** list the origins of your web clients.
+  - `X-Forwarded-For` is ignored unless the sender is in `TrustedProxies` (every sender was trusted).
+    **Migration:** list your reverse proxy, otherwise its address is logged as the client IP.
+    Set it in `Config`: `Engine().SetTrustedProxies` alone has no effect. On a Unix socket a non-empty list trusts every connection.
+  - `ReadHeaderTimeout` defaults to 5s.
+  - Gin's redirects to a similar route (`/path/` or `/PATH` to `/path`) are off, because they skip every middleware and in debug
+    mode print the query. Such a request is now a 404. **Migration:** call the exact path, or set
+    `srv.Engine().RedirectTrailingSlash = true` (slash) or `RedirectFixedPath = true` (case, extra slashes).
+  - A port outside 1-65535 is an error from `New` (0 still means 8080; a negative port used to mean it too), and so is a
+    `Host` that is neither an IP address nor a host name.
+- **Request logs leave out the query string** (`httpserver` and `httpmw`). **Migration:** set `Config.LogQuery` or use `WithQuery()`.
+- **`stderr.Wrap(code, err, message) error`**: the message is required and the result is an `error`, so `Wrap(code, nil, ...)` is
+  really `nil`. An empty message becomes the code's name; the text of `err` is never shown to clients.
+  **Migration:** pass a message; replace `Wrap(...).WithKey(k)` with `New(code, message).WithKey(k).WithCause(err)`.
+- **`WithDetails`, `WithKey` and `WithCause` return a copy** and leave the receiver unchanged. **Migration:** use the returned value.
+- **`stdres.LogUnclassified` is replaced by `stdres.LogServerError`**, which also logs classified 5xx errors with their cause.
+- `database.WrapError` maps SQLSTATE 23505 and 23503, and `gorm.ErrForeignKeyViolated`, to `CodeConflict` (409) and lost connections to `CodeUnavailable` (503);
+  they were `CodeDatabaseError` (500).
+- `env.Load` messages name the environment variable (`APP_PORT must be a valid int`) and list every problem in the error text,
+  including required fields and bounds when another value cannot be decoded. Decoder and parser errors are no longer attached as
+  the cause, because they can quote values.
+- Requires Go 1.27.5 (was 1.27.3). Dependencies are updated to their latest releases, among them `golang-jwt/jwt` 5.4.0, `go-redis` 9.24.1,
+  `redsync` 4.18.2, `validator` 10.30.6, `sentry-go` 0.50.1 and `firebase.google.com/go` 4.23.0.
+- **`env.Load` rejects a number that does not fit its field** (257 in a `uint8`, -1 in a `uint`, 80.5 in an `int`). It was converted
+  silently, so a wrapped value could pass `min` and `max`. **Migration:** correct the value or widen the field;
+  in YAML and TOML write integers from 2^53 up as plain digits, not as `1e18` or `9007199254740993.0`.
+
+### Added
+- `httpserver.Config.Host`, `ReadHeaderTimeout`, `TrustedProxies`, `LogQuery`, and `httpserver.WithListener`.
+- Custom error format: `httpserver.WithErrorWriter`, `httpmw.ErrorWriter`, `stdres.WithErrorWriter`. It covers recovery, `stdgin.Error`,
+  `stdres.WriteError`, `iamgin` and `iamhttp`. `stdres.RenderError` and `stdgin.RenderError` respond without logging.
+- `database.SQLState` and `database.IsUnavailable` (lost or refused connections, closed pools, MySQL's `invalid connection`; not
+  read timeouts or failed statements).
+- `env`: `min` and `max` tags for numbers and durations, and `WithAllowEmpty`.
+- `httpmw.LogPanic`, `httpmw.CloseConnection` and `httpmw.DiscardBodyHeaders`, shared by both recovery middleware, and
+  `httpmw.LogAbortedRequest`.
+
+### Fixed
+- `httpserver.RecoveryMiddleware` no longer appends an error body to a response that has started, and closes the connection on
+  `http.ErrAbortHandler` like `httpmw.Recovery`.
+- `stdlog` no longer redacts numbers under well-known token counter names such as `max_tokens=4096`.
+- A panicking request gets its request log line: `httpserver` now runs the request logger outside recovery, and the `httpmw` docs
+  show that order. **Migration:** put `httpmw.RequestLogger` before `httpmw.Recovery` in your own chain.
+- `httpmw` no longer takes 103 Early Hints for the final response: a later panic is answered with a 500, and the final status is logged.
+- `stdlog` removes the credentials and query of URLs inside errors, so a logged cause no longer exposes them. `iam.OAuth2Validator`
+  also leaves its userinfo URL out of the error.
+- `http.ErrAbortHandler` resets the stream on HTTP/2, where the client used to see a complete response, and in `httpserver` it
+  also works when a middleware replaced Gin's response writer. A 500 after a panic is no longer lost in such a writer or labelled
+  with its `Content-Encoding`.
+- `env` reads JSON integers above 2^53 exactly, also when written as `9007199254740993.0`, and `NaN` no longer passes `max`.
+  An integer field rejects a JSON fraction that `float64` rounds to a whole number, such as `8.0000000000000001`.
+- `stdlog` redacts every member of a group under a sensitive key (`access_token={value: ...}`), except token counters. This includes
+  groups opened with `WithGroup` and `SanitizeAttr` used directly as a `ReplaceAttr`.
+- `env` reads fields that only have a `json` tag: `json:"max_workers"` was bound to `SVC_MAX_WORKERS`, but the value was ignored.
+- A handler that sets an invalid status such as 99 gets a 500 from recovery, in `httpmw` and `httpserver`; the client saw an empty 200.
+- `httpmw.RequestLogger` logs an aborted request as aborted also when a middleware between it and `Recovery` replaced the writer.
+- A 500 after a panic no longer keeps the `Content-Type` or `Content-Disposition` of the response the handler had started to prepare.
+- `env` bounds on `float32` fields are compared at the field's precision, so `0.1` satisfies `max:"0.1"`.
+
+## [0.3.1] - 2026-10-28 and [0.3.2] - 2026-10-28
 
 ### Added
 - `httpmw`: framework-neutral `net/http` middleware (`RequestID`, `Recovery`, `RequestLogger`, `CORS`) for Chi,

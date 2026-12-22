@@ -10,6 +10,7 @@ type options struct {
 	configFile  string
 	envFile     string
 	prefix      string
+	allowEmpty  bool
 }
 
 // WithConfigPath adds a directory path to look for config files.
@@ -44,6 +45,15 @@ func WithConfigFile(file string) Option {
 func WithEnvFile(file string) Option {
 	return func(o *options) {
 		o.envFile = file
+	}
+}
+
+// WithAllowEmpty makes an environment variable set to an empty string override defaults and files,
+// instead of counting as unset. An empty number or bool becomes its zero value; combine with `min` or
+// `required` to reject it.
+func WithAllowEmpty() Option {
+	return func(o *options) {
+		o.allowEmpty = true
 	}
 }
 

@@ -61,7 +61,7 @@ func TestJWT(t *testing.T) {
 	refreshSigner, _ := iam.NewJWTSigner(iam.JWTConfig{Secret: secret, TokenType: "refresh"})
 	refresh, _ := refreshSigner.Sign("user-1", time.Hour, nil)
 
-	validator := iam.NewJWTValidator(iam.JWTConfig{Secret: secret, TokenType: "access"})
+	validator := mustValidator(t, iam.JWTConfig{Secret: secret, TokenType: "access"})
 
 	tests := []struct {
 		name       string
@@ -193,4 +193,13 @@ func TestIdentityFromRequest_NoIdentity(t *testing.T) {
 	if _, ok := IdentityFromRequest(httptest.NewRequest(http.MethodGet, "/", nil)); ok {
 		t.Error("a request that did not pass JWT has no identity")
 	}
+}
+
+func mustValidator(t *testing.T, cfg iam.JWTConfig) *iam.JWTValidator {
+	t.Helper()
+	v, err := iam.NewJWTValidator(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v
 }

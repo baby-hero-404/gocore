@@ -3,11 +3,13 @@ package mysql
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
 	"github.com/baby-hero-404/gocore/database"
 	"github.com/baby-hero-404/gocore/stderr"
+	driver "github.com/go-sql-driver/mysql"
 )
 
 func code(t *testing.T, err error) stderr.Code {
@@ -43,5 +45,25 @@ func TestOpen_UnreachableServerRetriesAndFails(t *testing.T) {
 	}
 	if code(t, err) != stderr.CodeUnavailable {
 		t.Errorf("code = %v, want CodeUnavailable", code(t, err))
+	}
+}
+
+func TestWrapError_DriverErrors(t *testing.T) {
+	tests := []struct {
+		name string
+		err  error
+		want stderr.Code
+	}{
+		{"connection lost while reading", driver.ErrInvalidConn, stderr.CodeUnavailable},
+		{"wrapped connection loss", fmt.Errorf("query: %w", driver.ErrInvalidConn), stderr.CodeUnavailable},
+		{"SIGNAL with a misleading message", &driver.MySQLError{Number: 1644, SQLState: [5]byte{'4', '5', '0', '0', '0'}, Message: "conn closed"}, stderr.CodeDatabaseError},
+		{"no state, misleading message", &driver.MySQLError{Number: 1644, Message: "invalid connection"}, stderr.CodeDatabaseError},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := code(t, database.WrapError(tt.err)); got != tt.want {
+				t.Errorf("code = %v, want %v", got, tt.want)
+			}
+		})
 	}
 }

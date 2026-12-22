@@ -102,7 +102,7 @@ func TestCORSMiddleware(t *testing.T) {
 }
 
 func TestServer_Initialization(t *testing.T) {
-	srv := New(Config{Port: 8888}, WithMiddlewares(func(c *gin.Context) { c.Next() }))
+	srv := mustNew(t, Config{Port: 8888}, WithMiddlewares(func(c *gin.Context) { c.Next() }))
 	if srv.Engine() == nil {
 		t.Error("expected non-nil gin engine")
 	}

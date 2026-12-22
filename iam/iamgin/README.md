@@ -17,20 +17,26 @@
 package main
 
 import (
+    "log"
+    "os"
+
     "github.com/baby-hero-404/gocore/iam"
     "github.com/baby-hero-404/gocore/iam/iamgin"
     "github.com/gin-gonic/gin"
 )
 
 func main() {
-    validator := iam.NewJWTValidator(iam.JWTConfig{Secret: "supersecretkey"})
+    validator, err := iam.NewJWTValidator(iam.JWTConfig{Secret: os.Getenv("JWT_SECRET")})
+    if err != nil {
+        log.Fatal(err) // empty secret or unsupported signing method
+    }
 
     r := gin.Default()
 
     // 1. Bearer token authentication (default)
     api := r.Group("/api", iamgin.JWTMiddleware(validator))
     api.GET("/profile", func(c *gin.Context) {
-        id, ok := iamgin.IdentityFromGin(c)
+        id, _ := iamgin.IdentityFromGin(c) // always present behind JWTMiddleware
         c.JSON(200, id)
     })
 

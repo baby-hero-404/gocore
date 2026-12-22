@@ -3,6 +3,7 @@ package stderr
 import (
 	"errors"
 	"fmt"
+	"slices"
 )
 
 // FieldError represents a field-level error detail (e.g. invalid form field or missing JSON property).
@@ -61,32 +62,38 @@ func (e *Error) HTTPStatus() int {
 	return e.Code.HTTPStatus()
 }
 
-// WithDetails attaches field errors to the Error and returns the pointer for chaining.
+// The With* methods return a modified copy and leave the receiver unchanged, so a package-level
+// error value can be shared by concurrent requests.
+
+// WithDetails returns a copy of e with details appended.
 func (e *Error) WithDetails(details ...FieldError) *Error {
 	if e == nil {
 		return nil
 	}
-	e.Details = append(e.Details, details...)
-	return e
+	c := *e
+	c.Details = append(slices.Clone(e.Details), details...)
+	return &c
 }
 
-// WithKey sets the i18n key and optional format arguments.
+// WithKey returns a copy of e with the i18n key and optional format arguments set.
 func (e *Error) WithKey(key string, args ...any) *Error {
 	if e == nil {
 		return nil
 	}
-	e.Key = key
-	e.Args = args
-	return e
+	c := *e
+	c.Key = key
+	c.Args = args
+	return &c
 }
 
-// WithCause attaches an underlying root cause error to the Error.
+// WithCause returns a copy of e with err as its root cause.
 func (e *Error) WithCause(err error) *Error {
 	if e == nil {
 		return nil
 	}
-	e.Err = err
-	return e
+	c := *e
+	c.Err = err
+	return &c
 }
 
 // New creates a new typed Error with a code and message.
@@ -105,21 +112,17 @@ func Newf(code Code, format string, args ...any) *Error {
 	}
 }
 
-// Wrap wraps an existing error with a classified Code and optional message override.
-// Returns nil if err is nil.
-func Wrap(code Code, err error, message ...string) *Error {
+// Wrap classifies err with code and a message that is safe to show to clients; the text of err stays
+// in the cause and is never used as the message. An empty message falls back to the code's name.
+// It returns a nil error when err is nil. To chain With* methods, use New(code, message).WithCause(err).
+func Wrap(code Code, err error, message string) error {
 	if err == nil {
 		return nil
 	}
-	msg := err.Error()
-	if len(message) > 0 && message[0] != "" {
-		msg = message[0]
+	if message == "" {
+		message = code.String()
 	}
-	return &Error{
-		Code:    code,
-		Message: msg,
-		Err:     err,
-	}
+	return New(code, message).WithCause(err)
 }
 
 // Convenience constructors

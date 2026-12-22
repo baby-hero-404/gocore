@@ -16,13 +16,21 @@ func (s *serverImpl) Start(ctx context.Context) error {
 	// cancelling ctx starts a graceful shutdown instead of aborting in-flight requests.
 	s.httpServer.BaseContext = func(net.Listener) context.Context { return context.WithoutCancel(ctx) }
 
-	stdlog.WithContext(ctx).Info("http server starting", "addr", s.httpServer.Addr)
+	addr := s.httpServer.Addr
+	if s.listener != nil {
+		addr = s.listener.Addr().String()
+	}
+	stdlog.WithContext(ctx).Info("http server starting", "addr", addr)
 
 	// The goroutine is owned by this function: every return path below waits for it.
 	serveErr := make(chan error, 1)
 	stopped := make(chan struct{})
 	go func() {
 		defer close(stopped)
+		if s.listener != nil {
+			serveErr <- s.httpServer.Serve(s.listener)
+			return
+		}
 		serveErr <- s.httpServer.ListenAndServe()
 	}()
 
@@ -41,7 +49,7 @@ func (s *serverImpl) Start(ctx context.Context) error {
 			// remaining connections instead of leaving them open until the process exits.
 			_ = s.httpServer.Close()
 		}
-		<-stopped // ListenAndServe has returned (after Shutdown it is always http.ErrServerClosed)
+		<-stopped // the serve call has returned (after Shutdown it is always http.ErrServerClosed)
 		return err
 	}
 }

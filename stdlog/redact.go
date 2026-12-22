@@ -3,6 +3,7 @@ package stdlog
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"strings"
 )
 
@@ -39,22 +40,47 @@ func IsSensitiveKey(key string) bool {
 	return false
 }
 
+// isTokenCount reports whether a is a number under one of the well-known token counter names, in snake,
+// kebab or camel case. Other keys containing "token" stay redacted whatever their type, because a
+// credential such as a one-time code can be numeric too.
+func isTokenCount(a slog.Attr) bool {
+	switch a.Value.Kind() {
+	case slog.KindInt64, slog.KindUint64, slog.KindFloat64:
+	default:
+		return false
+	}
+	switch strings.NewReplacer("_", "", "-", "").Replace(strings.ToLower(a.Key)) {
+	case "maxtokens", "maxinputtokens", "maxoutputtokens", "maxcompletiontokens",
+		"inputtokens", "outputtokens", "prompttokens", "completiontokens", "reasoningtokens",
+		"cachedtokens", "cachereadinputtokens", "cachecreationinputtokens",
+		"totaltokens", "tokencount", "tokensused", "tokenlimit", "tokenspersecond":
+		return true
+	default:
+		return false
+	}
+}
+
 // SanitizeAttr inspects an attribute and replaces its value with [REDACTED] if the key is sensitive.
+// The same goes for any key inside a sensitive group: groups are the names of the groups around a, as slog
+// passes them to HandlerOptions.ReplaceAttr. Numbers under a well-known token counter name such as
+// max_tokens are always kept.
+// URLs in errors lose their credentials and query, see redactErrorURLs.
 func SanitizeAttr(groups []string, a slog.Attr) slog.Attr {
 	if a.Value.Kind() == slog.KindGroup {
 		return a
 	}
 
-	if IsSensitiveKey(a.Key) {
+	if (IsSensitiveKey(a.Key) || slices.ContainsFunc(groups, IsSensitiveKey)) && !isTokenCount(a) {
 		return slog.String(a.Key, RedactedPlaceholder)
 	}
 
-	return a
+	return redactErrorURLs(a)
 }
 
 // RedactingHandler wraps an existing slog.Handler to automatically sanitize attributes.
 type RedactingHandler struct {
-	inner slog.Handler
+	inner  slog.Handler
+	groups []string // opened with WithGroup
 }
 
 // NewRedactingHandler creates a new RedactingHandler wrapping inner.
@@ -72,7 +98,7 @@ func (h *RedactingHandler) Handle(ctx context.Context, r slog.Record) error {
 	newRecord := slog.NewRecord(r.Time, r.Level, r.Message, r.PC)
 
 	r.Attrs(func(a slog.Attr) bool {
-		newRecord.AddAttrs(sanitizeAttrRecursive(a))
+		newRecord.AddAttrs(sanitizeAttrRecursive(h.groups, a))
 		return true
 	})
 
@@ -83,29 +109,29 @@ func (h *RedactingHandler) Handle(ctx context.Context, r slog.Record) error {
 func (h *RedactingHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
 	sanitized := make([]slog.Attr, len(attrs))
 	for i, a := range attrs {
-		sanitized[i] = sanitizeAttrRecursive(a)
+		sanitized[i] = sanitizeAttrRecursive(h.groups, a)
 	}
-	return &RedactingHandler{inner: h.inner.WithAttrs(sanitized)}
+	return &RedactingHandler{inner: h.inner.WithAttrs(sanitized), groups: h.groups}
 }
 
-// WithGroup returns a handler with the given group name applied.
+// WithGroup returns a handler with the given group name applied. Under a sensitive name every later
+// attribute is redacted, like the members of a slog.Group.
 func (h *RedactingHandler) WithGroup(name string) slog.Handler {
-	return &RedactingHandler{inner: h.inner.WithGroup(name)}
+	return &RedactingHandler{inner: h.inner.WithGroup(name), groups: append(slices.Clone(h.groups), name)}
 }
 
-func sanitizeAttrRecursive(a slog.Attr) slog.Attr {
+// sanitizeAttrRecursive applies SanitizeAttr to a or, for a group, to its members.
+func sanitizeAttrRecursive(groups []string, a slog.Attr) slog.Attr {
+	a.Value = a.Value.Resolve() // a slog.LogValuer may hide a group, an error or a string
 	if a.Value.Kind() == slog.KindGroup {
+		groups = append(slices.Clone(groups), a.Key)
 		groupAttrs := a.Value.Group()
 		sanitizedGroup := make([]any, len(groupAttrs))
 		for i, ga := range groupAttrs {
-			sanitizedGroup[i] = sanitizeAttrRecursive(ga)
+			sanitizedGroup[i] = sanitizeAttrRecursive(groups, ga)
 		}
 		return slog.Group(a.Key, sanitizedGroup...)
 	}
 
-	if IsSensitiveKey(a.Key) {
-		return slog.String(a.Key, RedactedPlaceholder)
-	}
-
-	return a
+	return SanitizeAttr(groups, a)
 }

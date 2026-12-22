@@ -6,7 +6,9 @@ import (
 	"strings"
 )
 
-func loadDotEnv(filepath string) error {
+// loadDotEnv sets the variables of a .env file that the process environment does not already have. An
+// empty variable counts as missing unless keepEmpty is set.
+func loadDotEnv(filepath string, keepEmpty bool) error {
 	file, err := os.Open(filepath) //nolint:gosec // path is operator-supplied configuration
 	if err != nil {
 		return err
@@ -24,7 +26,7 @@ func loadDotEnv(filepath string) error {
 			k := strings.TrimSpace(parts[0])
 			v := strings.TrimSpace(parts[1])
 			v = strings.Trim(v, `"'`)
-			if os.Getenv(k) == "" {
+			if cur, ok := os.LookupEnv(k); !ok || (cur == "" && !keepEmpty) {
 				_ = os.Setenv(k, v)
 			}
 		}

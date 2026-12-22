@@ -3,7 +3,6 @@ package httpmw
 import (
 	"bufio"
 	"context"
-	"errors"
 	"net"
 	"net/http"
 	"strings"
@@ -15,13 +14,7 @@ import (
 // LogRequest logs one completed request at a level derived from the status: ERROR for 5xx, WARN
 // for 4xx, INFO otherwise. The Gin request logger uses it too, so both stacks log the same shape.
 func LogRequest(ctx context.Context, method, path string, status int, latency time.Duration, clientIP string) {
-	logger := stdlog.WithContext(ctx).With(
-		"method", method,
-		"path", path,
-		"status", status,
-		"latency", latency.String(),
-		"client_ip", clientIP,
-	)
+	logger := requestLog(ctx, method, path, status, latency, clientIP)
 	switch {
 	case status >= 500:
 		logger.Error("http request failed")
@@ -32,20 +25,39 @@ func LogRequest(ctx context.Context, method, path string, status int, latency ti
 	}
 }
 
+// LogAbortedRequest logs at WARN one request whose connection was closed on http.ErrAbortHandler. status
+// is the one already sent to the client, or 0 if none was. The Gin request logger uses it too.
+func LogAbortedRequest(ctx context.Context, method, path string, status int, latency time.Duration, clientIP string) {
+	requestLog(ctx, method, path, status, latency, clientIP).Warn("http request aborted")
+}
+
+func requestLog(ctx context.Context, method, path string, status int, latency time.Duration, clientIP string) stdlog.Logger {
+	return stdlog.WithContext(ctx).With(
+		"method", method,
+		"path", path,
+		"status", status,
+		"latency", latency.String(),
+		"client_ip", clientIP,
+	)
+}
+
 // statusWriter records the status code and bytes written. It keeps the optional interfaces that
 // streaming and WebSocket handlers rely on: Flush, Hijack, and Unwrap (for http.ResponseController).
 type statusWriter struct {
 	http.ResponseWriter
 	status      int
 	wroteHeader bool
+	assumed101  bool // status was set by Hijack, not sent through WriteHeader
 }
 
 func (w *statusWriter) WriteHeader(code int) {
-	if !w.wroteHeader {
+	w.ResponseWriter.WriteHeader(code) // first: it panics on an invalid code, and then nothing was sent
+	// 1xx responses such as 103 Early Hints precede the final one; only 101 ends the HTTP exchange.
+	informational := code >= 100 && code < 200 && code != http.StatusSwitchingProtocols
+	if !w.wroteHeader && !informational {
 		w.status = code
 		w.wroteHeader = true
 	}
-	w.ResponseWriter.WriteHeader(code)
 }
 
 func (w *statusWriter) Write(b []byte) (int, error) {
@@ -69,14 +81,11 @@ func (w *statusWriter) Flush() {
 
 // Hijack forwards to the underlying writer so WebSocket upgrades work through the logger.
 func (w *statusWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
-	h, ok := w.ResponseWriter.(http.Hijacker)
-	if !ok {
-		return nil, nil, errors.New("httpmw: underlying ResponseWriter does not support hijacking")
-	}
-	conn, rw, err := h.Hijack()
+	conn, rw, err := http.NewResponseController(w.ResponseWriter).Hijack()
 	if err == nil && !w.wroteHeader {
 		w.status = http.StatusSwitchingProtocols
 		w.wroteHeader = true
+		w.assumed101 = true
 	}
 	return conn, rw, err
 }
@@ -89,6 +98,13 @@ type LoggerOption func(*loggerOptions)
 
 type loggerOptions struct {
 	clientIP func(*http.Request) string
+	query    bool
+}
+
+// WithQuery logs the raw query string after the path. It is off by default because query strings
+// often carry personal data or credentials (search terms, file names, reset tokens).
+func WithQuery() LoggerOption {
+	return func(o *loggerOptions) { o.query = true }
 }
 
 // WithClientIP sets how the logged client IP is resolved. The default is the connection's remote
@@ -110,8 +126,9 @@ func WithClientIP(resolve func(*http.Request) string) LoggerOption {
 	}
 }
 
-// RequestLogger logs method, path (with query), status, latency and client IP once per request.
+// RequestLogger logs method, path (without the query unless WithQuery is given), status, latency and client IP once per request.
 // The client IP is the connection's remote address unless WithClientIP says otherwise.
+// Put it outside Recovery: a panic skips every middleware between the handler and Recovery.
 func RequestLogger(opts ...LoggerOption) Middleware {
 	o := loggerOptions{clientIP: clientIP}
 	for _, opt := range opts {
@@ -122,11 +139,25 @@ func RequestLogger(opts ...LoggerOption) Middleware {
 			start := time.Now()
 			sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
 
+			state, ok := r.Context().Value(abortStateKey{}).(*abortState)
+			if !ok { // otherwise share the one of a RequestLogger further out
+				state = &abortState{}
+				r = r.WithContext(context.WithValue(r.Context(), abortStateKey{}, state))
+			}
+
 			next.ServeHTTP(sw, r)
 
 			path := r.URL.Path
-			if r.URL.RawQuery != "" {
+			if o.query && r.URL.RawQuery != "" {
 				path += "?" + r.URL.RawQuery
+			}
+			if state.aborted.Load() {
+				status := sw.status
+				if state.closed.Load() && (sw.assumed101 || !sw.wroteHeader) {
+					status = 0 // nothing was sent; a 101 was assumed by the Hijack that closed the connection
+				}
+				LogAbortedRequest(r.Context(), r.Method, path, status, time.Since(start), o.clientIP(r))
+				return
 			}
 			LogRequest(r.Context(), r.Method, path, sw.status, time.Since(start), o.clientIP(r))
 		})

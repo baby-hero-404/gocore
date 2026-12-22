@@ -71,7 +71,7 @@ func get(t *testing.T, port int, path string) (int, string) {
 func TestStart_ServesUntilContextCancelled(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	port := freePort(t)
-	srv := New(Config{Port: port})
+	srv := mustNew(t, Config{Port: port})
 	srv.Engine().GET("/ping", func(c *gin.Context) {
 		c.String(http.StatusOK, "pong:%v", c.Request.Context().Value(ctxKey{}))
 	})
@@ -97,7 +97,7 @@ func TestStart_ServesUntilContextCancelled(t *testing.T) {
 func TestStart_GracefulShutdownLetsInFlightRequestsFinish(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	port := freePort(t)
-	srv := New(Config{Port: port, ShutdownTimeout: 3 * time.Second})
+	srv := mustNew(t, Config{Port: port, ShutdownTimeout: 3 * time.Second})
 	started := make(chan struct{})
 	srv.Engine().GET("/slow", func(c *gin.Context) {
 		close(started)
@@ -133,7 +133,7 @@ func TestStart_GracefulShutdownLetsInFlightRequestsFinish(t *testing.T) {
 func TestStart_ShutdownTimeoutIsReported(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	port := freePort(t)
-	srv := New(Config{Port: port, ShutdownTimeout: 50 * time.Millisecond})
+	srv := mustNew(t, Config{Port: port, ShutdownTimeout: 50 * time.Millisecond})
 	started, release := make(chan struct{}), make(chan struct{})
 	srv.Engine().GET("/stuck", func(c *gin.Context) {
 		close(started)
@@ -181,7 +181,7 @@ func TestStart_PortInUseReturnsError(t *testing.T) {
 	defer func() { _ = ln.Close() }()
 	port := ln.Addr().(*net.TCPAddr).Port
 
-	err = wait(t, run(New(Config{Port: port}), context.Background()))
+	err = wait(t, run(mustNew(t, Config{Port: port}), context.Background()))
 	var se *stderr.Error
 	if !errors.As(err, &se) || se.Code != stderr.CodeInternal {
 		t.Fatalf("want CodeInternal, got %v", err)
@@ -191,7 +191,7 @@ func TestStart_PortInUseReturnsError(t *testing.T) {
 func TestStart_AlreadyCancelledContextStopsCleanly(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if err := wait(t, run(New(Config{Port: freePort(t)}), ctx)); err != nil {
+	if err := wait(t, run(mustNew(t, Config{Port: freePort(t)}), ctx)); err != nil {
 		t.Fatalf("Start = %v, want nil", err)
 	}
 }
