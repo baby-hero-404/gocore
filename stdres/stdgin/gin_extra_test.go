@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -115,5 +116,24 @@ func TestHandleValidationErrors_WithoutRequestDoesNotPanic(t *testing.T) {
 	HandleValidationErrors(c, struct{}{}, errors.New("unexpected EOF"))
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("status = %d, want 400", w.Code)
+	}
+}
+
+func TestSuccess_EncodeFailureIsA500(t *testing.T) {
+	calls := map[string]func(*gin.Context){
+		"OK":            func(c *gin.Context) { OK(c, math.NaN()) },
+		"Created":       func(c *gin.Context) { Created(c, math.NaN()) },
+		"JSON":          func(c *gin.Context) { JSON(c, http.StatusAccepted, math.NaN()) },
+		"JSON envelope": func(c *gin.Context) { JSON(c, http.StatusAccepted, stdres.Envelope{Data: math.NaN()}) },
+	}
+	for name, call := range calls {
+		t.Run(name, func(t *testing.T) {
+			c, w := ctxFor(http.MethodGet, "/x")
+			call(c)
+			var env stdres.Envelope
+			if err := json.Unmarshal(w.Body.Bytes(), &env); err != nil || w.Code != http.StatusInternalServerError || env.Code == 0 || !c.IsAborted() {
+				t.Errorf("status=%d body=%q aborted=%v", w.Code, w.Body.String(), c.IsAborted())
+			}
+		})
 	}
 }

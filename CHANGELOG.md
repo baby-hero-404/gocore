@@ -45,8 +45,21 @@ Correctness fixes and safe defaults. Background: `docs/openspecs/correctness-v0.
 - **`env.Load` rejects a number that does not fit its field** (257 in a `uint8`, -1 in a `uint`, 80.5 in an `int`). It was converted
   silently, so a wrapped value could pass `min` and `max`. **Migration:** correct the value or widen the field;
   in YAML and TOML write integers from 2^53 up as plain digits, not as `1e18` or `9007199254740993.0`.
+- **Kafka `consumer.Subscribe` retries a failed message** until the handler returns nil or the context ends, waiting 200ms to 30s in
+  between. It used to go on, and the next commit skipped the failed message for good. **Migration:** make handlers idempotent; for a
+  message that can never succeed, send it to a dead-letter topic and return nil, otherwise it blocks the consumer.
+- **`iam.Authorize` tries every role of the identity** when the resolved subject is denied. An identity with exactly one role was
+  not tried when a custom resolver returned another subject, so such a request may now be allowed. An enforcer error on a fallback
+  role is a 500 (it was a 403). **Migration:** if you use a custom resolver, check that no role has a policy it should not have.
+- `iam.OAuth2Validator` returns `CodeUnavailable` (503) when the provider answers 5xx or 429; it was 401.
+- The default SQL log shows placeholders instead of parameter values, also with a `WithGormConfig` that has no `Logger`.
+  **Migration:** to see values while debugging, pass your own logger with `WithLogger`.
+- `Vary: Origin` is on every response while CORS is on, also for `*` and for requests without `Origin`.
+- `sentry.Config.TracesSampleRate` now takes effect, so services that start transactions send them. **Migration:** set it to 0 to
+  keep tracing off, or lower it from the 1.0 of `DefaultConfig`.
 
 ### Added
+- `prom.HandlerFor` serves a custom Prometheus registry; `prom.Handler` and `promgin.Handler` only serve the default one.
 - `httpserver.Config.Host`, `ReadHeaderTimeout`, `TrustedProxies`, `LogQuery`, and `httpserver.WithListener`.
 - Custom error format: `httpserver.WithErrorWriter`, `httpmw.ErrorWriter`, `stdres.WithErrorWriter`. It covers recovery, `stdgin.Error`,
   `stdres.WriteError`, `iamgin` and `iamhttp`. `stdres.RenderError` and `stdgin.RenderError` respond without logging.
@@ -57,6 +70,21 @@ Correctness fixes and safe defaults. Background: `docs/openspecs/correctness-v0.
   `httpmw.LogAbortedRequest`.
 
 ### Fixed
+- `database`: the startup context also ends a connection attempt in progress, including MySQL's version query. `Connect` no longer
+  changes the `gorm.Config` it is given.
+- `consumer.New` returns an error for `MinBytes` above `MaxBytes` and for an unknown `StartOffset`, which made it panic. The default
+  `MinBytes` follows a lower `MaxBytes`.
+- Kafka: a failed background write of an async producer is logged.
+- `pagination.Cursor` replaces an `ORDER BY` already on the query, which made pages skip and repeat rows. `pagination.Offset` returns
+  no rows for a page number so large that the offset overflowed; it returned the first page.
+- `env.Load` accepts a struct type that contains itself; it crashed with a stack overflow.
+- `cache`: commands end at the caller's deadline instead of waiting for `ReadTimeout`.
+- `httpmw.RequestLogger`: flushing works through writers that only have `Unwrap`, and `http.ResponseController` reports
+  `http.ErrNotSupported` when nothing can be flushed.
+- `stdres` and `stdgin` answer 500 when the data cannot be encoded; they sent the success status with an empty body.
+- `promgin.Middleware` records requests that panic.
+- `lock` documents that it cannot rule out two holders; the README promised protection against split-brain.
+- `make mocks-check` fails when mockery fails.
 - `httpserver.RecoveryMiddleware` no longer appends an error body to a response that has started, and closes the connection on
   `http.ErrAbortHandler` like `httpmw.Recovery`.
 - `stdlog` no longer redacts numbers under well-known token counter names such as `max_tokens=4096`.

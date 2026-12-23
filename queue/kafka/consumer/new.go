@@ -3,6 +3,7 @@ package consumer
 import (
 	"context"
 	"strings"
+	"time"
 
 	"github.com/baby-hero-404/gocore/stderr"
 	"github.com/segmentio/kafka-go"
@@ -16,8 +17,9 @@ type reader interface {
 }
 
 type impl struct {
-	reader reader
-	topic  string
+	reader       reader
+	topic        string
+	retryBackoff time.Duration // first delay before a failed message is handled again
 }
 
 // New initializes a Kafka consumer group reader implementing the Consumer interface.
@@ -36,12 +38,21 @@ func New(cfg Config, opts ...Option) (Consumer, error) {
 	}
 
 	cfg.applyDefaults()
+	if cfg.MinBytes > cfg.MaxBytes { // kafka.NewReader panics on it
+		return nil, stderr.NewValidation("kafka consumer configuration invalid").
+			WithDetails(stderr.FieldError{Field: "min_bytes", Message: "min_bytes cannot be greater than max_bytes", Tag: "max"})
+	}
 
 	co := &options{
 		startOffset: cfg.StartOffset,
 	}
 	for _, opt := range opts {
 		opt(co)
+	}
+
+	if co.startOffset != kafka.FirstOffset && co.startOffset != kafka.LastOffset && co.startOffset != 0 { // kafka.NewReader panics on it
+		return nil, stderr.NewValidation("kafka consumer configuration invalid").
+			WithDetails(stderr.FieldError{Field: "start_offset", Message: "start_offset must be -2 (first) or -1 (last)", Tag: "oneof"})
 	}
 
 	reader := kafka.NewReader(kafka.ReaderConfig{
@@ -55,7 +66,8 @@ func New(cfg Config, opts ...Option) (Consumer, error) {
 	})
 
 	return &impl{
-		reader: reader,
-		topic:  cfg.Topic,
+		reader:       reader,
+		topic:        cfg.Topic,
+		retryBackoff: defaultRetryBackoff,
 	}, nil
 }

@@ -46,13 +46,13 @@ func Offset[T any](ctx context.Context, db *gorm.DB, q OffsetQuery, req OffsetRe
 	}
 	result.TotalPages = int((result.Total + int64(size) - 1) / int64(size))
 
-	offset := (int64(page) - 1) * int64(size)
-	if offset >= result.Total {
+	if page > result.TotalPages { // checked before multiplying, which could overflow
 		return result, nil
 	}
+	offset := (page - 1) * size
 
 	var items []T
-	if err := orderBy(base, q.Sorts).Offset(int(offset)).Limit(size).Find(&items).Error; err != nil {
+	if err := orderBy(base, q.Sorts, false).Offset(offset).Limit(size).Find(&items).Error; err != nil {
 		return result, stderr.Wrap(stderr.CodeDatabaseError, err, "pagination: page query failed")
 	}
 	result.Items = items

@@ -6,6 +6,8 @@
 
 - **Interface-Driven & Function-File Layout**: Exposes `database.Database` interface with dedicated function files (`spec.go`, `new.go`, `option.go`, `ping.go`, `close.go`).
 - **Built-in Resiliency**: Bounded exponential backoff retries when connecting, avoiding crashloops on temporary database blips.
+- **Bounded Startup**: the context given to `New`/`Open` also ends a connection attempt that is in progress, with `CodeTimeout`. If you pass your own `gorm.Dialector` to `database.Connect`, queries it runs while initializing are not covered.
+- **No Values in SQL Logs**: slow and failed statements are logged with placeholders. A logger passed with `WithLogger` or in `WithGormConfig` decides for itself (`ParameterizedQueries` in GORM's `logger.Config`). The error text of the database can still quote a value.
 - **Connection Pooling**: Conservative, production-ready connection pool defaults (`MaxOpenConns: 25`, `MaxIdleConns: 10`, `ConnMaxLifetime: 5m`).
 - **Standardized Error Mapping**: `database.WrapError(err)` maps `gorm.ErrRecordNotFound` to `stderr.CodeNotFound` (404), `gorm.ErrDuplicatedKey` to `stderr.CodeConflict` (409), etc.
   PostgreSQL unique and foreign key violations become `CodeConflict` (409) and lost connections `CodeUnavailable` (503). `database.SQLState(err)` returns the server's SQLSTATE and `database.IsUnavailable(err)` tells an unreachable database from a failed statement.

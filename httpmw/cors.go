@@ -18,9 +18,9 @@ type CORSConfig struct {
 // CORSPolicy decides which CORS headers a request gets. It is shared by the net/http middleware and
 // the Gin adapter so the security rules live in one place.
 //
-// Only requests carrying an Origin header get CORS headers. An origin listed explicitly in
-// AllowOrigins is answered with that origin (plus Vary: Origin, and Access-Control-Allow-Credentials
-// when AllowCredentials is set). A "*" entry allows any other origin with the literal "*" and never
+// Only requests carrying an Origin header get CORS headers; every response gets Vary: Origin, so that
+// caches keep the two apart. An origin listed explicitly in AllowOrigins is answered with that origin (plus
+// Access-Control-Allow-Credentials when AllowCredentials is set). A "*" entry allows any other origin with the literal "*" and never
 // with credentials, so a wildcard cannot be combined with credentialed cross-origin access.
 // Origins that match nothing receive no CORS headers, which makes browsers block the call.
 type CORSPolicy struct {
@@ -55,11 +55,13 @@ func NewCORSPolicy(cfg CORSConfig) *CORSPolicy {
 
 // Apply writes the CORS response headers for a request with the given Origin header value.
 func (p *CORSPolicy) Apply(h http.Header, origin string) {
-	if origin == "" {
+	if len(p.listed) == 0 && !p.allowAny {
 		return
 	}
-	if len(p.listed) > 0 {
-		h.Add("Vary", "Origin")
+	// Also without an Origin: a cache must not serve that response, which has no CORS headers, to a browser.
+	h.Add("Vary", "Origin")
+	if origin == "" {
+		return
 	}
 	_, isListed := p.listed[origin]
 	if !isListed && !p.allowAny {

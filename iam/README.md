@@ -67,6 +67,10 @@ adminGroup.GET("/users", listUsersHandler)
 
 > `iam` is framework-free (`BearerToken`, `Authorize`, validators). Gin glue is in `iam/iamgin`; Firebase is in `iam/firebase` so the Firebase SDK is only pulled in when used.
 
+The subject comes from the resolver, by default the first role. If the policy denies it, the identity's other roles are tried, also with a custom resolver. An enforcer error is a 500 unless one of the roles is allowed.
+
+`OAuth2Validator` rejects a token with 401. When the provider is unreachable or answers 5xx or 429 it returns 503, so clients do not sign the user out.
+
 A `JWTValidator` accepts only tokens signed with the configured HMAC method (HS256 by default) that carry `exp` and a user id.
 
 `ClockSkew` is the leeway for `exp` and `nbf`. `iat` is not checked, so a token issued by a server whose clock runs ahead is accepted.

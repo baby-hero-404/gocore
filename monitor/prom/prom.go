@@ -21,7 +21,7 @@ type Recorder struct {
 }
 
 // NewRecorder creates and registers all gocore Prometheus metrics.
-// Pass prometheus.DefaultRegisterer for production, or a custom registry for tests.
+// Pass nil for the default registry, served by Handler, or a custom one, served by HandlerFor.
 func NewRecorder(reg prometheus.Registerer) *Recorder {
 	if reg == nil {
 		reg = prometheus.DefaultRegisterer
@@ -111,7 +111,17 @@ func (r *Recorder) IncrementInFlight() { r.httpInFlight.Inc() }
 // DecrementInFlight marks one HTTP request as finished.
 func (r *Recorder) DecrementInFlight() { r.httpInFlight.Dec() }
 
-// Handler returns the http.Handler serving the Prometheus /metrics endpoint.
+// Handler returns the http.Handler serving the default Prometheus registry, which is where
+// NewRecorder(nil) registers. Use HandlerFor with a custom registry.
 func Handler() http.Handler {
 	return promhttp.Handler()
+}
+
+// HandlerFor returns the http.Handler serving the metrics of reg, the registry given to NewRecorder.
+// A nil reg means the default registry.
+func HandlerFor(reg prometheus.Gatherer) http.Handler {
+	if reg == nil {
+		reg = prometheus.DefaultGatherer
+	}
+	return promhttp.HandlerFor(reg, promhttp.HandlerOpts{})
 }

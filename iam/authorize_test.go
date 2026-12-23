@@ -8,15 +8,17 @@ import (
 )
 
 type stubEnforcer struct {
-	allow map[string]bool
-	err   error
+	allow  map[string]bool
+	err    error
+	errFor map[string]error // by subject
 }
 
 func (s stubEnforcer) Enforce(rvals ...any) (bool, error) {
 	if s.err != nil {
 		return false, s.err
 	}
-	return s.allow[rvals[0].(string)], nil
+	sub := rvals[0].(string)
+	return s.allow[sub], s.errFor[sub]
 }
 
 func TestBearerToken(t *testing.T) {
@@ -66,6 +68,9 @@ func TestSubjectAndAuthorize(t *testing.T) {
 		{"enforce error", stubEnforcer{err: errors.New("db")}, Identity{}, "a", false, true},
 		{"primary role allowed", stubEnforcer{allow: map[string]bool{"a": true}}, Identity{Roles: []string{"a"}}, "a", true, false},
 		{"fallback to other role", stubEnforcer{allow: map[string]bool{"b": true}}, Identity{Roles: []string{"a", "b"}}, "a", true, false},
+		{"fallback to the only role", stubEnforcer{allow: map[string]bool{"b": true}}, Identity{Roles: []string{"b"}}, "tenant", true, false},
+		{"error on another role", stubEnforcer{errFor: map[string]error{"b": errors.New("db")}}, Identity{Roles: []string{"a", "b"}}, "a", false, true},
+		{"a later role allows despite an error", stubEnforcer{allow: map[string]bool{"c": true}, errFor: map[string]error{"b": errors.New("db")}}, Identity{Roles: []string{"a", "b", "c"}}, "a", true, false},
 		{"denied", stubEnforcer{allow: map[string]bool{}}, Identity{Roles: []string{"a", "b"}}, "a", false, false},
 	}
 	for _, tt := range tests {

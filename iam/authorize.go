@@ -11,7 +11,7 @@ func Subject(id Identity) string {
 }
 
 // Authorize reports whether id may perform act on obj. It enforces sub first and, when denied,
-// falls back to each of the identity's other roles.
+// falls back to each of the identity's other roles. An enforcer error is returned unless a role allows.
 func Authorize(enforcer Enforcer, id Identity, sub, obj, act string) (bool, error) {
 	if enforcer == nil {
 		return false, stderr.NewInternal("casbin enforcer is not configured")
@@ -20,16 +20,27 @@ func Authorize(enforcer Enforcer, id Identity, sub, obj, act string) (bool, erro
 	if err != nil {
 		return false, stderr.Wrap(stderr.CodeInternal, err, "policy enforcement error")
 	}
-	if allowed || len(id.Roles) <= 1 {
-		return allowed, nil
+	if allowed {
+		return true, nil
 	}
+	var firstErr error
 	for _, role := range id.Roles {
 		if role == sub {
 			continue
 		}
-		if match, _ := enforcer.Enforce(role, obj, act); match {
+		allowed, err := enforcer.Enforce(role, obj, act)
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		if allowed {
 			return true, nil
 		}
+	}
+	if firstErr != nil {
+		return false, stderr.Wrap(stderr.CodeInternal, firstErr, "policy enforcement error")
 	}
 	return false, nil
 }

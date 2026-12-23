@@ -39,3 +39,5 @@ func main() {
 ```
 
 An environment variable set to an empty string counts as unset. With `env.WithAllowEmpty()` it overrides defaults and files instead, so `required` and `min` can reject it.
+
+A struct type may contain itself through a pointer (`Next *Config`). The nested values come from the config file; an environment variable only overrides those that the file sets.

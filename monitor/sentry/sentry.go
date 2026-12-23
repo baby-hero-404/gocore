@@ -16,7 +16,7 @@ type Config struct {
 	DSN              string  `mapstructure:"dsn" json:"-" required:"true"`
 	Environment      string  `mapstructure:"environment" json:"environment"`
 	Release          string  `mapstructure:"release" json:"release"`
-	TracesSampleRate float64 `mapstructure:"traces_sample_rate" json:"traces_sample_rate"`
+	TracesSampleRate float64 `mapstructure:"traces_sample_rate" json:"traces_sample_rate"` // 0 turns tracing off
 }
 
 // DefaultConfig returns default settings for Sentry.
@@ -38,6 +38,7 @@ func Init(cfg Config) error {
 		Dsn:              cfg.DSN,
 		Environment:      cfg.Environment,
 		Release:          cfg.Release,
+		EnableTracing:    cfg.TracesSampleRate > 0, // the SDK ignores the rate without it
 		TracesSampleRate: cfg.TracesSampleRate,
 	})
 	if err != nil {

@@ -217,3 +217,20 @@ func TestConfig_SecretOmittedFromJSON(t *testing.T) {
 		t.Errorf("expected secret password to be omitted from JSON, got %s", out)
 	}
 }
+
+func TestCache_CallerDeadlineBoundsTheCommand(t *testing.T) {
+	f := newFakeRedis(t)
+	c := newCache(t, f) // default ReadTimeout: 3s
+	f.hang.Store(true)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	_, err := c.Get(ctx, "k")
+	if got := codeOf(t, err); got != stderr.CodeTimeout {
+		t.Errorf("code = %v, want CodeTimeout (err=%v)", got, err)
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Errorf("Get took %v with a 100ms deadline", elapsed)
+	}
+}

@@ -30,7 +30,7 @@ mocks:
 # Fail when committed mocks no longer match the interfaces (run `make mocks` to fix).
 mocks-check:
 	@before=$$(find . -path ./vendor -prune -o -name 'mock_*.go' -print | sort | xargs cat | sha256sum); \
-	go tool mockery; \
+	go tool mockery || { echo "mockery failed, mocks not checked"; exit 1; }; \
 	after=$$(find . -path ./vendor -prune -o -name 'mock_*.go' -print | sort | xargs cat | sha256sum); \
 	if [ "$$before" != "$$after" ]; then echo "mocks are stale: 'make mocks' regenerated them, review and commit the result"; exit 1; fi
 

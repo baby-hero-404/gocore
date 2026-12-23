@@ -19,7 +19,9 @@ func WithBalancer(balancer kafka.Balancer) Option {
 	}
 }
 
-// WithAsync enables asynchronous background writes for higher throughput.
+// WithAsync enables asynchronous background writes for higher throughput. Delivery is then best effort:
+// Publish returns before the broker answers, and a later failure is only logged ("kafka async delivery
+// failed"), not returned by Publish or Close. Keep it off for messages that must not be lost.
 func WithAsync(async bool) Option {
 	return func(o *options) {
 		o.async = async

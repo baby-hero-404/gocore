@@ -28,7 +28,7 @@ import (
 func main() {
     r := gin.New()
 
-    // Create Prometheus recorder
+    // Create Prometheus recorder on the default registry
     recorder := prom.NewRecorder(nil)
 
     // Attach metrics middleware
@@ -38,3 +38,9 @@ func main() {
     r.GET("/metrics", promgin.Handler())
 }
 ```
+
+With a custom registry, serve that registry: `prom.NewRecorder(reg)` goes with `gin.WrapH(prom.HandlerFor(reg))`. `promgin.Handler()` and `prom.Handler()` only show the default one.
+
+A request that panics is recorded with status 500, or with the status already sent.
+
+Sentry tracing is on when `TracesSampleRate` is above 0 (`DefaultConfig` has 1.0).

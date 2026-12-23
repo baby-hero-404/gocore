@@ -40,7 +40,7 @@ These rules are enforced by `internal/archtest`. See `.agents/rules/` for the fu
 | `database/anydriver` | Picks the driver from `database.Config.Driver` at runtime; links every driver | `anydriver.go` | Ready |
 | `database/pagination` | Cursor (HMAC-signed, multi-column keyset) and offset pagination for GORM | `cursor.go`, `offset.go`, `codec.go`, `sort.go` | Ready |
 | `cache` | Redis wrapper with timeouts & error mapping | `spec.go`, `new.go`, `option.go`, `get.go`, `set.go`, `del.go` | Ready |
-| `lock` | Distributed lock (Redis Redlock via redsync) | `spec.go`, `new.go`, `option.go`, `acquire.go`, `release.go` | Ready |
+| `lock` | Distributed lock (one Redis, via redsync; avoids duplicate work, no safety guarantee) | `spec.go`, `new.go`, `option.go`, `acquire.go`, `release.go` | Ready |
 | `queue/kafka/producer` | Kafka producer (JSON, batching, durability) | `spec.go`, `new.go`, `option.go`, `publish.go`, `close.go`, `mock.go` | Ready |
 | `queue/kafka/consumer` | Kafka consumer group (handler-driven) | `spec.go`, `new.go`, `option.go`, `fetch.go`, `subscribe.go`, `mock.go` | Ready |
 | `httpmw` | Framework-neutral `net/http` middleware: request ID, recovery, logging, CORS (Chi, ServeMux, ...) | `requestid.go`, `recovery.go`, `logger.go`, `cors.go` | Ready |

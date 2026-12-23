@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"slices"
 	"testing"
 	"time"
 
@@ -25,6 +26,7 @@ type fakeReader struct {
 	closed    bool
 	onFetch   func(call int)
 	calls     int
+	next      map[int]int64 // committed position per partition, like a broker: a commit covers all earlier offsets
 }
 
 func (f *fakeReader) FetchMessage(context.Context) (kafka.Message, error) {
@@ -42,7 +44,16 @@ func (f *fakeReader) FetchMessage(context.Context) (kafka.Message, error) {
 
 func (f *fakeReader) CommitMessages(_ context.Context, msgs ...kafka.Message) error {
 	f.committed = append(f.committed, msgs...)
-	return f.commitErr
+	if f.commitErr != nil {
+		return f.commitErr
+	}
+	if f.next == nil {
+		f.next = map[int]int64{}
+	}
+	for _, m := range msgs {
+		f.next[m.Partition] = max(f.next[m.Partition], m.Offset+1)
+	}
+	return nil
 }
 
 func (f *fakeReader) Close() error {
@@ -50,7 +61,9 @@ func (f *fakeReader) Close() error {
 	return f.closeErr
 }
 
-func newFake(r *fakeReader) *impl { return &impl{reader: r, topic: "t"} }
+func newFake(r *fakeReader) *impl {
+	return &impl{reader: r, topic: "t", retryBackoff: time.Millisecond}
+}
 
 func code(t *testing.T, err error) stderr.Code {
 	t.Helper()
@@ -173,10 +186,15 @@ func TestSubscribe(t *testing.T) {
 		}
 	})
 
-	t.Run("does not commit when handler fails and keeps consuming", func(t *testing.T) {
+	t.Run("a failed message is retried before the next one of its partition", func(t *testing.T) {
 		f := &fakeReader{fetches: []fetchResult{{msg: msg(1, "bad")}, {msg: msg(2, "good")}}}
+		var seen []int64
 		err := newFake(f).Subscribe(context.Background(), func(_ context.Context, m Message) error {
-			if string(m.Value) == "bad" {
+			if next := f.next[m.Partition]; next > m.Offset {
+				t.Errorf("offset %d is being handled but the committed position is already %d", m.Offset, next)
+			}
+			seen = append(seen, m.Offset)
+			if m.Offset == 1 && len(seen) < 3 {
 				return boom
 			}
 			return nil
@@ -184,8 +202,23 @@ func TestSubscribe(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(f.committed) != 1 || f.committed[0].Offset != 2 {
-			t.Errorf("only the good message should be committed: %+v", f.committed)
+		if !slices.Equal(seen, []int64{1, 1, 1, 2}) || f.next[2] != 3 {
+			t.Errorf("handled offsets %v, committed position %d; want [1 1 1 2] and 3", seen, f.next[2])
+		}
+	})
+
+	t.Run("cancellation while a message keeps failing commits nothing", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		f := &fakeReader{fetches: []fetchResult{{msg: msg(1, "bad")}, {msg: msg(2, "good")}}}
+		c := newFake(f)
+		c.retryBackoff = time.Hour // the wait itself must end on cancellation
+		err := c.Subscribe(ctx, func(context.Context, Message) error {
+			time.AfterFunc(10*time.Millisecond, cancel)
+			return boom
+		})
+		if !errors.Is(err, context.Canceled) || len(f.committed) != 0 || f.calls != 1 {
+			t.Errorf("err=%v committed=%d fetch calls=%d, want context.Canceled, 0 and 1", err, len(f.committed), f.calls)
 		}
 	})
 

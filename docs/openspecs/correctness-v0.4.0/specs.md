@@ -108,6 +108,40 @@ Numbers in `Identity.Metadata` are `float64`.
 | closed `database/sql` or pgxpool pool, closed pgx connection, MySQL `ErrInvalidConn`, also wrapped | `CodeUnavailable` (503) |
 | server error whose text is or contains `conn closed`, with or without a SQLSTATE, including `*mysql.MySQLError` | `CodeDatabaseError` (500) |
 
+## Kafka
+
+| Situation | Result |
+|---|---|
+| handler fails twice on offset 1, then succeeds; offset 2 follows in the same partition | handled 1, 1, 1, 2; the committed position never passes a failed message |
+| context ends while a message is retried | `Subscribe` returns the context error, nothing committed |
+| `MinBytes` above `MaxBytes`, or `StartOffset` other than 0, -1, -2 | validation error from `New` |
+| only `MaxBytes` set, below the default `MinBytes` | accepted |
+| async batch fails | one ERROR log line with topic and message count, no message content |
+
+## `database`: startup, logs, pagination
+
+| Situation | Result |
+|---|---|
+| server accepts the connection and never answers, context with a deadline | `CodeTimeout` at the deadline, with one or several attempts; MySQL's version query included |
+| failed statement with parameters, default logger | statement with placeholders, no values |
+| `Cursor` on a query that already has an `ORDER BY` | ordered by `Sorts` only; every row once |
+| `Offset` page beyond the last, up to the largest int | no rows, correct totals |
+
+## Other packages, eighth review
+
+| Situation | Result |
+|---|---|
+| `env`: struct type containing itself, directly or through another struct | loaded from the file to any depth |
+| `cache`: context deadline shorter than `ReadTimeout` | `CodeTimeout` at the deadline |
+| `httpmw`: flush through a writer that only has `Unwrap` | flushed |
+| `httpmw`: flush where nothing can flush | `http.ErrNotSupported`; the response has not started |
+| CORS on, any request | `Vary: Origin` |
+| `stdres`, `stdgin`: data that cannot be encoded | 500 through the `ErrorWriter`; plain 500 if that cannot be encoded either |
+| `iam`: userinfo answers 5xx or 429 | `CodeUnavailable` (503) |
+| `iam`: enforcer fails on a fallback role | error, unless another role is allowed |
+| `promgin`: panic before / after the response started | recorded as 500 / as the status sent |
+| `sentry`: `TracesSampleRate` 0 / 1 | transactions dropped / sampled |
+
 ## Known limitations (non-blocking)
 
 - A middleware registered **before** `RecoveryMiddleware` that replaces Gin's writer with one that has no `Unwrap` method prevents

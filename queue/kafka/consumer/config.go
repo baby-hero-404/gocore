@@ -26,11 +26,11 @@ func DefaultConfig() Config {
 // applyDefaults fills in zero values with defaults.
 func (c *Config) applyDefaults() {
 	def := DefaultConfig()
-	if c.MinBytes <= 0 {
-		c.MinBytes = def.MinBytes
-	}
 	if c.MaxBytes <= 0 {
 		c.MaxBytes = def.MaxBytes
+	}
+	if c.MinBytes <= 0 {
+		c.MinBytes = min(def.MinBytes, c.MaxBytes)
 	}
 	if c.MaxWait <= 0 {
 		c.MaxWait = def.MaxWait

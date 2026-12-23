@@ -9,6 +9,7 @@
 - **i18n Translation Support**: Plug in any `Translator` implementation (`Translate(ctx, key, args...)`) to translate error and success messages dynamically based on locale.
 - **Validation Error Handling**: `ValidationError(target, err)` (framework-agnostic) and `stdgin.HandleValidationErrors(c, target, err)` translate validator errors (e.g. `go-playground/validator`) and JSON unmarshal errors into clean field-level error details matching struct `json` tags.
 - **net/http Helpers** (chi, stdlib): `stdres.WriteOK`, `WriteCreated`, `WriteNoContent`, `WriteJSON`, `WriteError`, `WriteValidationError`. No Gin dependency.
+- **No Empty Success**: Data that cannot be encoded (`NaN`, a channel) is logged and answered with a 500, in the `net/http` and Gin helpers alike.
 - **Gin Helpers** (`stdres/stdgin`): `stdgin.OK`, `Created`, `NoContent`, `JSON`, `Error`, `HandleValidationErrors`. Only importing `stdgin` pulls in Gin.
 
 ## Usage

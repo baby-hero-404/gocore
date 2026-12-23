@@ -3,6 +3,7 @@ package httpmw
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net"
@@ -235,6 +236,34 @@ func TestStatusWriter_KeepsStreamingFeatures(t *testing.T) {
 		}
 	})
 
+	t.Run("flush goes through a middleware writer that only has Unwrap", func(t *testing.T) {
+		logs := captureLogs(t)
+		rec := httptest.NewRecorder()
+		h := RequestLogger()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if err := http.NewResponseController(w).Flush(); err != nil {
+				t.Errorf("flush: %v", err)
+			}
+		}))
+		h.ServeHTTP(unwrapOnly{rec}, httptest.NewRequest(http.MethodGet, "/", nil))
+		if !rec.Flushed || !strings.Contains(logs.String(), `"status":200`) {
+			t.Errorf("flushed=%v logs=%s", rec.Flushed, logs.String())
+		}
+	})
+
+	t.Run("flush on a writer that cannot flush reports it and sends nothing", func(t *testing.T) {
+		captureLogs(t)
+		var flushErr error
+		h := RequestLogger()(Recovery()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			flushErr = http.NewResponseController(w).Flush()
+			panic("before the response")
+		})))
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(struct{ http.ResponseWriter }{rec}, httptest.NewRequest(http.MethodGet, "/", nil))
+		if !errors.Is(flushErr, http.ErrNotSupported) || rec.Code != http.StatusInternalServerError {
+			t.Errorf("err=%v status=%d, want ErrNotSupported and the 500 from recovery", flushErr, rec.Code)
+		}
+	})
+
 	t.Run("hijack works end to end (websocket upgrade path)", func(t *testing.T) {
 		captureLogs(t)
 		srv := httptest.NewServer(RequestLogger()(Recovery()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -286,13 +315,15 @@ func TestCORS(t *testing.T) {
 		wantVary   bool
 		wantStatus int
 	}{
-		{"wildcard answers *", CORSConfig{AllowOrigins: []string{"*"}}, http.MethodGet, "https://a.example", "*", "", false, http.StatusOK},
-		{"wildcard never carries credentials", CORSConfig{AllowOrigins: []string{"*"}, AllowCredentials: true}, http.MethodGet, "https://a.example", "*", "", false, http.StatusOK},
+		{"wildcard answers *", CORSConfig{AllowOrigins: []string{"*"}}, http.MethodGet, "https://a.example", "*", "", true, http.StatusOK},
+		{"wildcard never carries credentials", CORSConfig{AllowOrigins: []string{"*"}, AllowCredentials: true}, http.MethodGet, "https://a.example", "*", "", true, http.StatusOK},
 		{"listed origin echoed", CORSConfig{AllowOrigins: []string{"https://a.example", "https://b.example"}}, http.MethodGet, "https://b.example", "https://b.example", "", true, http.StatusOK},
 		{"listed origin with credentials", CORSConfig{AllowOrigins: []string{"https://a.example"}, AllowCredentials: true}, http.MethodGet, "https://a.example", "https://a.example", "true", true, http.StatusOK},
 		{"listed beats wildcard", CORSConfig{AllowOrigins: []string{"*", "https://a.example"}, AllowCredentials: true}, http.MethodGet, "https://a.example", "https://a.example", "true", true, http.StatusOK},
 		{"unlisted origin gets nothing", CORSConfig{AllowOrigins: []string{"https://a.example"}}, http.MethodGet, "https://evil.example", "", "", true, http.StatusOK},
-		{"no Origin header gets nothing", CORSConfig{AllowOrigins: []string{"https://a.example"}}, http.MethodGet, "", "", "", false, http.StatusOK},
+		{"no Origin header gets nothing", CORSConfig{AllowOrigins: []string{"https://a.example"}}, http.MethodGet, "", "", "", true, http.StatusOK},
+		{"wildcard, no Origin header", CORSConfig{AllowOrigins: []string{"*"}}, http.MethodGet, "", "", "", true, http.StatusOK},
+		{"nothing allowed", CORSConfig{}, http.MethodGet, "https://a.example", "", "", false, http.StatusOK},
 		{"preflight listed", CORSConfig{AllowOrigins: []string{"https://a.example"}}, http.MethodOptions, "https://a.example", "https://a.example", "", true, http.StatusNoContent},
 		{"preflight unlisted", CORSConfig{AllowOrigins: []string{"https://a.example"}}, http.MethodOptions, "https://evil.example", "", "", true, http.StatusNoContent},
 	}
@@ -454,3 +485,11 @@ func TestErrorWriter_AppliesToRecovery(t *testing.T) {
 		t.Errorf("the panic must be logged once, got %q", logs.String())
 	}
 }
+
+// unwrapOnly is a middleware writer that supports http.ResponseController but not http.Flusher.
+type unwrapOnly struct{ rw http.ResponseWriter }
+
+func (w unwrapOnly) Header() http.Header         { return w.rw.Header() }
+func (w unwrapOnly) Write(b []byte) (int, error) { return w.rw.Write(b) }
+func (w unwrapOnly) WriteHeader(code int)        { w.rw.WriteHeader(code) }
+func (w unwrapOnly) Unwrap() http.ResponseWriter { return w.rw }

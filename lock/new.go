@@ -16,7 +16,7 @@ type redisLock struct {
 	key   string
 }
 
-// New initializes a Locker backed by Redis Redlock.
+// New initializes a Locker backed by the Redis deployment of client. See the package comment for its limits.
 func New(client *redis.Client) Locker {
 	if client == nil {
 		return nil

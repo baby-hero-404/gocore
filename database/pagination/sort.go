@@ -39,11 +39,13 @@ func (s Sort) clauseColumn() clause.Column {
 	return clause.Column{Name: s.Column}
 }
 
-func orderBy(db *gorm.DB, sorts []Sort) *gorm.DB {
+// orderBy sorts by sorts, after the ORDER BY terms already in db or, with replace, instead of them.
+func orderBy(db *gorm.DB, sorts []Sort, replace bool) *gorm.DB {
 	cols := make([]clause.OrderByColumn, len(sorts))
 	for i, s := range sorts {
 		cols[i] = clause.OrderByColumn{Column: s.clauseColumn(), Desc: s.Desc}
 	}
+	cols[0].Reorder = replace // GORM drops every term before one marked Reorder
 	return db.Order(clause.OrderBy{Columns: cols})
 }
 

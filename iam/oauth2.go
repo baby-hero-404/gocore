@@ -50,7 +50,8 @@ func NewOAuth2Validator(cfg OAuth2Config, client ...*http.Client) *OAuth2Validat
 	}
 }
 
-// Validate calls the userinfo endpoint with the bearer token and parses identity.
+// Validate calls the userinfo endpoint with the bearer token and parses identity. A provider that cannot be
+// reached or answers 5xx or 429 is CodeUnavailable (503); any other status but 200 rejects the token (401).
 func (v *OAuth2Validator) Validate(ctx context.Context, token string) (Identity, error) {
 	if strings.TrimSpace(token) == "" {
 		return Identity{}, stderr.NewUnauthorized("missing bearer token").WithKey(KeyUnauthenticated)
@@ -71,6 +72,10 @@ func (v *OAuth2Validator) Validate(ctx context.Context, token string) (Identity,
 	}
 	defer func() { _ = resp.Body.Close() }()
 
+	if resp.StatusCode >= http.StatusInternalServerError || resp.StatusCode == http.StatusTooManyRequests {
+		// This says nothing about the token, so clients must not take it for an expired one.
+		return Identity{}, stderr.New(stderr.CodeUnavailable, fmt.Sprintf("oauth2 provider unavailable: status %d", resp.StatusCode))
+	}
 	if resp.StatusCode != http.StatusOK {
 		return Identity{}, stderr.NewUnauthorized(fmt.Sprintf("oauth2 token rejected: status %d", resp.StatusCode)).WithKey(KeyUnauthenticated)
 	}

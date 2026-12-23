@@ -55,6 +55,8 @@ func NewRedis(ctx context.Context, cfg Config, opts ...Option) (*redis.Client, e
 		PoolSize:     o.poolSize,
 		MinIdleConns: cfg.MinIdleConns,
 		MaxRetries:   cfg.MaxRetries,
+		// Without it go-redis ignores the caller's deadline while it waits for the server.
+		ContextTimeoutEnabled: true,
 	}
 
 	client := redis.NewClient(redisOpts)

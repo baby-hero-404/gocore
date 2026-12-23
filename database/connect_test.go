@@ -2,6 +2,8 @@ package database
 
 import (
 	"context"
+	"fmt"
+	"net"
 	"testing"
 	"time"
 
@@ -110,4 +112,62 @@ func TestOptionsCompile(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = db.Close()
+}
+
+// silentServer accepts connections and never answers, like a host behind a broken load balancer.
+func silentServer(t *testing.T) string {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			t.Cleanup(func() { _ = conn.Close() })
+		}
+	}()
+	return ln.Addr().String()
+}
+
+func TestConnect_DeadlineCoversTheFirstConnection(t *testing.T) {
+	for _, attempts := range []int{1, 3} {
+		t.Run(fmt.Sprintf("%d attempts", attempts), func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+			defer cancel()
+			cfg := Config{DSN: "user:pass@tcp(" + silentServer(t) + ")/test", RetryAttempts: attempts, LogLevel: "silent"}
+			dialector := mysql.New(mysql.Config{DSN: cfg.DSN, SkipInitializeWithVersion: true})
+
+			done := make(chan error, 1)
+			go func() {
+				_, err := Connect(ctx, dialector, cfg)
+				done <- err
+			}()
+			select {
+			case err := <-done:
+				if got := codeOf(t, err); got != stderr.CodeTimeout {
+					t.Errorf("code = %v, want CodeTimeout", got)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("Connect ignored the context deadline")
+			}
+		})
+	}
+}
+
+func TestConnect_LeavesTheCallersGormConfigAlone(t *testing.T) {
+	dsn := "file:callercfg?mode=memory&cache=shared"
+	gormCfg := &gorm.Config{}
+	db, err := Open(context.Background(), sqlite.Open(dsn), Config{DSN: dsn}, WithGormConfig(gormCfg))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if gormCfg.DisableAutomaticPing {
+		t.Error("Connect must not change the caller's gorm.Config")
+	}
 }

@@ -10,6 +10,7 @@ import (
 
 	"github.com/baby-hero-404/gocore/stderr"
 	"github.com/baby-hero-404/gocore/stdlog"
+	sentrygo "github.com/getsentry/sentry-go"
 )
 
 func TestSentry_EmptyDSNFailsFast(t *testing.T) {
@@ -83,5 +84,19 @@ func TestConfig_SecretOmittedFromJSON(t *testing.T) {
 	out := string(b)
 	if strings.Contains(out, "my_secret_token") || strings.Contains(out, "dsn") {
 		t.Errorf("expected secret DSN to be omitted from JSON, got %s", out)
+	}
+}
+
+func TestInit_SampleRateTurnsTracingOn(t *testing.T) {
+	for _, tt := range []struct {
+		rate float64
+		want sentrygo.Sampled
+	}{{0, sentrygo.SampledFalse}, {1, sentrygo.SampledTrue}} {
+		if err := Init(Config{DSN: "https://public@example.invalid/1", TracesSampleRate: tt.rate}); err != nil {
+			t.Fatal(err)
+		}
+		if got := sentrygo.StartTransaction(context.Background(), "tx").Sampled; got != tt.want {
+			t.Errorf("rate %v: sampled = %v, want %v", tt.rate, got, tt.want)
+		}
 	}
 }

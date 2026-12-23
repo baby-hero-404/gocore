@@ -68,13 +68,15 @@ func TestCORSMiddleware_OriginHandling(t *testing.T) {
 		wantVary   bool
 		wantStatus int
 	}{
-		{"wildcard answers with *", Config{AllowOrigins: []string{"*"}}, http.MethodGet, "https://a.example", "*", "", false, http.StatusOK},
-		{"wildcard never carries credentials", Config{AllowOrigins: []string{"*"}, AllowCredentials: true}, http.MethodGet, "https://a.example", "*", "", false, http.StatusOK},
+		{"wildcard answers with *", Config{AllowOrigins: []string{"*"}}, http.MethodGet, "https://a.example", "*", "", true, http.StatusOK},
+		{"wildcard never carries credentials", Config{AllowOrigins: []string{"*"}, AllowCredentials: true}, http.MethodGet, "https://a.example", "*", "", true, http.StatusOK},
 		{"listed origin is echoed", Config{AllowOrigins: []string{"https://a.example", "https://b.example"}}, http.MethodGet, "https://b.example", "https://b.example", "", true, http.StatusOK},
 		{"listed origin gets credentials when enabled", Config{AllowOrigins: []string{"https://a.example"}, AllowCredentials: true}, http.MethodGet, "https://a.example", "https://a.example", "true", true, http.StatusOK},
 		{"listed origin beats the wildcard for credentials", Config{AllowOrigins: []string{"*", "https://a.example"}, AllowCredentials: true}, http.MethodGet, "https://a.example", "https://a.example", "true", true, http.StatusOK},
 		{"unlisted origin gets no CORS headers", Config{AllowOrigins: []string{"https://a.example"}}, http.MethodGet, "https://evil.example", "", "", true, http.StatusOK},
-		{"request without Origin gets no CORS headers", Config{AllowOrigins: []string{"https://a.example"}}, http.MethodGet, "", "", "", false, http.StatusOK},
+		{"request without Origin gets no CORS headers", Config{AllowOrigins: []string{"https://a.example"}}, http.MethodGet, "", "", "", true, http.StatusOK},
+		{"wildcard, no Origin header", Config{AllowOrigins: []string{"*"}}, http.MethodGet, "", "", "", true, http.StatusOK},
+		{"nothing allowed", Config{}, http.MethodGet, "https://a.example", "", "", false, http.StatusOK},
 		{"preflight from a listed origin", Config{AllowOrigins: []string{"https://a.example"}}, http.MethodOptions, "https://a.example", "https://a.example", "", true, http.StatusNoContent},
 		{"preflight from an unlisted origin is answered without CORS headers", Config{AllowOrigins: []string{"https://a.example"}}, http.MethodOptions, "https://evil.example", "", "", true, http.StatusNoContent},
 	}

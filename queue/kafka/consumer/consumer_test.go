@@ -38,6 +38,37 @@ func TestNewConsumer_Validation(t *testing.T) {
 			expectError: true,
 		},
 		{
+			name: "min_bytes above max_bytes",
+			cfg: Config{
+				Brokers:  []string{"localhost:9092"},
+				Topic:    "test-topic",
+				GroupID:  "test-group",
+				MinBytes: 10e3,
+				MaxBytes: 1e3,
+			},
+			expectError: true,
+		},
+		{
+			name: "unknown start_offset",
+			cfg: Config{
+				Brokers:     []string{"localhost:9092"},
+				Topic:       "test-topic",
+				GroupID:     "test-group",
+				StartOffset: 42,
+			},
+			expectError: true,
+		},
+		{
+			name: "only max_bytes lowered",
+			cfg: Config{
+				Brokers:  []string{"localhost:9092"},
+				Topic:    "test-topic",
+				GroupID:  "test-group",
+				MaxBytes: 1e3,
+			},
+			expectError: false,
+		},
+		{
 			name: "valid config",
 			cfg: Config{
 				Brokers: []string{"localhost:9092"},

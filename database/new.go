@@ -61,11 +61,13 @@ func resolveLoggerTo(w io.Writer, level string) gormlogger.Interface {
 	}
 
 	// ErrRecordNotFound is normal control flow (First / lookups), not a warning; colour codes
-	// would pollute log files.
+	// would pollute log files. Statements are logged with placeholders, because their values may be
+	// personal data or secrets.
 	return gormlogger.New(log.New(w, "", log.LstdFlags), gormlogger.Config{
 		SlowThreshold:             200 * time.Millisecond,
 		LogLevel:                  gormLevel,
 		IgnoreRecordNotFoundError: true,
+		ParameterizedQueries:      true,
 		Colorful:                  false,
 	})
 }

@@ -1,6 +1,8 @@
 package stdres
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 
@@ -8,11 +10,26 @@ import (
 	"github.com/baby-hero-404/gocore/stdlog"
 )
 
-// WriteJSON writes v as JSON with the given HTTP status.
+type encodeFailedKey struct{}
+
+// WriteJSON writes v as JSON with the given HTTP status. A v that cannot be encoded (NaN, a channel) is
+// answered with WriteError and status 500 instead.
 func WriteJSON(w http.ResponseWriter, r *http.Request, status int, v any) {
+	var body bytes.Buffer
+	if err := json.NewEncoder(&body).Encode(v); err != nil {
+		err = stderr.Wrap(stderr.CodeInternal, err, "failed to encode response")
+		if r.Context().Value(encodeFailedKey{}) != nil { // the error response cannot be encoded either
+			LogServerError(r.Context(), err)
+			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+			return
+		}
+		WriteError(w, r.WithContext(context.WithValue(r.Context(), encodeFailedKey{}, true)), err)
+		return
+	}
+
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	if err := json.NewEncoder(w).Encode(v); err != nil {
+	if _, err := w.Write(body.Bytes()); err != nil {
 		stdlog.WithContext(r.Context()).Error("write json response", "error", err.Error())
 	}
 }

@@ -1,13 +1,16 @@
 package producer
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/baby-hero-404/gocore/stderr"
+	"github.com/baby-hero-404/gocore/stdlog"
 	"github.com/segmentio/kafka-go"
 )
 
@@ -150,5 +153,31 @@ func TestOptionsAndDefaults(t *testing.T) {
 				t.Errorf("got %+v, want %+v", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestAsyncDeliveryFailuresAreLogged(t *testing.T) {
+	var logs bytes.Buffer
+	prev := stdlog.Get()
+	stdlog.SetDefault(stdlog.New(stdlog.WithOutput(&logs)))
+	t.Cleanup(func() { stdlog.SetDefault(prev) })
+
+	p, err := New(Config{Brokers: []string{"localhost:9092"}, Topic: "orders"}, WithAsync(true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = p.Close() })
+	completion := p.(*impl).writer.(*kafka.Writer).Completion // called by the writer after each background batch
+	completion([]kafka.Message{{Value: []byte("fine")}}, nil)
+	if logs.Len() != 0 {
+		t.Errorf("a delivered batch must not be logged: %q", logs.String())
+	}
+	completion([]kafka.Message{{Key: []byte("key-1"), Value: []byte("s3cret")}}, errors.New("leader gone"))
+	out := logs.String()
+	if !strings.Contains(out, "kafka async delivery failed") || !strings.Contains(out, `"topic":"orders"`) || !strings.Contains(out, `"messages":1`) {
+		t.Errorf("logs = %q", out)
+	}
+	if strings.Contains(out, "s3cret") || strings.Contains(out, "key-1") {
+		t.Errorf("message content must not be logged: %q", out)
 	}
 }

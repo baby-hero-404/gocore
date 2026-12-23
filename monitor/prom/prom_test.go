@@ -2,6 +2,7 @@ package prom
 
 import (
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -122,5 +123,28 @@ func TestNewRecorder_NilRegistererUsesDefault(t *testing.T) {
 	})
 	if r == nil {
 		t.Fatal("expected recorder")
+	}
+}
+
+func TestHandlerFor(t *testing.T) {
+	custom := prometheus.NewRegistry()
+	NewRecorder(custom).RecordDuration("GET", "/custom", 200, time.Millisecond)
+
+	tests := []struct {
+		name string
+		reg  prometheus.Gatherer
+		want string
+	}{
+		{"custom registry", custom, `route="/custom"`},
+		{"nil is the default registry", nil, "go_goroutines"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			HandlerFor(tt.reg).ServeHTTP(w, httptest.NewRequest("GET", "/metrics", nil))
+			if w.Code != 200 || !strings.Contains(w.Body.String(), tt.want) {
+				t.Errorf("status %d, %q missing", w.Code, tt.want)
+			}
+		})
 	}
 }

@@ -40,7 +40,8 @@ type CursorQuery[T any] struct {
 }
 
 // Cursor returns the page of T after req.Cursor. db must already carry the model/table, filters
-// and joins; Cursor adds ORDER BY, the keyset predicate and the limit.
+// and joins; Cursor adds ORDER BY, the keyset predicate and the limit. An ORDER BY already in db is replaced,
+// because the predicate only follows q.Sorts.
 func Cursor[T any](ctx context.Context, db *gorm.DB, codec *Codec, q CursorQuery[T], req CursorRequest) (CursorPage[T], error) {
 	empty := CursorPage[T]{Items: []T{}}
 	if codec == nil || q.Key == nil {
@@ -51,7 +52,7 @@ func Cursor[T any](ctx context.Context, db *gorm.DB, codec *Codec, q CursorQuery
 	}
 	limit := clampLimit(req.Limit, q.DefaultLimit, q.MaxLimit)
 
-	tx := orderBy(db.WithContext(ctx), q.Sorts)
+	tx := orderBy(db.WithContext(ctx), q.Sorts, true)
 	if req.Cursor != "" {
 		vals, err := codec.decode(req.Cursor, q.Sorts)
 		if err != nil {

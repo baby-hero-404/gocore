@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/baby-hero-404/gocore/stderr"
@@ -122,6 +124,36 @@ func TestWriteValidationError_And_JSONFieldName(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := jsonFieldName(tt.obj, tt.field); got != tt.want {
 				t.Errorf("got %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestWriteJSON_EncodeFailureIsA500(t *testing.T) {
+	plain := httptest.NewRequest(http.MethodGet, "/", nil)
+	custom := plain.WithContext(WithErrorWriter(plain.Context(), func(w http.ResponseWriter, r *http.Request, err error) {
+		WriteJSON(w, r, http.StatusOK, map[string]any{"custom": "x"})
+	}))
+	broken := plain.WithContext(WithErrorWriter(plain.Context(), func(w http.ResponseWriter, r *http.Request, err error) {
+		WriteJSON(w, r, http.StatusOK, math.NaN()) // must not recurse
+	}))
+
+	tests := []struct {
+		name       string
+		r          *http.Request
+		wantStatus int
+		wantBody   string
+	}{
+		{"standard envelope", plain, http.StatusInternalServerError, `"code":`},
+		{"custom error writer", custom, http.StatusOK, `"custom":"x"`},
+		{"custom error writer that cannot be encoded", broken, http.StatusInternalServerError, "Internal Server Error"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			WriteOK(w, tt.r, math.NaN())
+			if w.Code != tt.wantStatus || !strings.Contains(w.Body.String(), tt.wantBody) {
+				t.Errorf("got %d %q", w.Code, w.Body.String())
 			}
 		})
 	}

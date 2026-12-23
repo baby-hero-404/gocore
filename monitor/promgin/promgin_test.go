@@ -1,8 +1,10 @@
 package promgin
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/baby-hero-404/gocore/monitor/prom"
@@ -23,7 +25,7 @@ func TestMiddlewareAndHandler(t *testing.T) {
 	engine.GET("/test-metric", func(c *gin.Context) {
 		c.String(http.StatusOK, "pong")
 	})
-	engine.GET("/metrics", Handler())
+	engine.GET("/metrics", gin.WrapH(prom.HandlerFor(reg)))
 
 	// Trigger a request to record metric
 	w := httptest.NewRecorder()
@@ -42,9 +44,8 @@ func TestMiddlewareAndHandler(t *testing.T) {
 	if wMetrics.Code != http.StatusOK {
 		t.Errorf("expected status 200 for /metrics, got %d", wMetrics.Code)
 	}
-	body := wMetrics.Body.String()
-	if body == "" {
-		t.Error("expected non-empty metrics output")
+	if body := wMetrics.Body.String(); !strings.Contains(body, `gocore_http_request_duration_seconds_count{method="GET",route="/test-metric",status="200"} 1`) {
+		t.Errorf("the recorded request is missing from /metrics:\n%s", body)
 	}
 }
 
@@ -114,5 +115,39 @@ func TestMiddleware_NilRecorderPassesThrough(t *testing.T) {
 	engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/ok", nil))
 	if w.Code != http.StatusOK || w.Body.String() != "ok" {
 		t.Errorf("got %d %q", w.Code, w.Body.String())
+	}
+}
+
+func TestHandler_ServesTheDefaultRegistry(t *testing.T) {
+	engine := gin.New()
+	engine.GET("/metrics", Handler())
+	w := httptest.NewRecorder()
+	engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "go_goroutines") {
+		t.Errorf("got %d %q", w.Code, w.Body.String())
+	}
+}
+
+func TestMiddleware_RecordsPanickingRequests(t *testing.T) {
+	reg := prometheus.NewRegistry()
+	engine := gin.New()
+	engine.Use(gin.CustomRecoveryWithWriter(io.Discard, func(c *gin.Context, _ any) { c.AbortWithStatus(http.StatusInternalServerError) }))
+	engine.Use(Middleware(prom.NewRecorder(reg)))
+	engine.GET("/before", func(*gin.Context) { panic("boom") })
+	engine.GET("/after", func(c *gin.Context) { c.String(http.StatusAccepted, "partial"); panic("boom") })
+	engine.GET("/metrics", gin.WrapH(prom.HandlerFor(reg)))
+
+	for _, path := range []string{"/before", "/after"} {
+		engine.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, path, nil))
+	}
+	if got := inFlight(t, reg); got != 0 {
+		t.Errorf("in flight after panics = %v, want 0", got)
+	}
+	w := httptest.NewRecorder()
+	engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	for _, want := range []string{`route="/before",status="500"} 1`, `route="/after",status="202"} 1`} {
+		if !strings.Contains(w.Body.String(), want) {
+			t.Errorf("missing %s in:\n%s", want, w.Body.String())
+		}
 	}
 }

@@ -18,6 +18,9 @@ const maxRetryBackoff = 30 * time.Second
 // the *gorm.DB. Driver packages (database/postgres, database/mysql, database/sqlite) build the
 // dialector; the core never imports a driver, so services only carry the driver they use.
 //
+// ctx bounds the ping and the waits between attempts. Queries a dialector runs while it initializes are its
+// own: GORM's MySQL dialector asks for the server version without a context, which database/mysql corrects.
+//
 // Connect owns the pool it opens: after a failed ping it closes that pool before retrying. A
 // dialector that wraps an existing *sql.DB (its Conn field) therefore has that handle closed on
 // failure; pass a DSN-based dialector, as the driver packages do, when retries must work.
@@ -43,16 +46,17 @@ func Connect(ctx context.Context, dialector gorm.Dialector, cfg Config, opts ...
 		opt(o)
 	}
 
-	gormCfg := o.gormConfig
-	if gormCfg == nil {
-		l := o.logger
-		if l == nil {
-			l = resolveLogger(cfg.LogLevel)
-		}
-		gormCfg = &gorm.Config{
-			Logger: l,
-		}
+	var gormCfg gorm.Config // a copy, the caller's config stays unchanged
+	if o.gormConfig != nil {
+		gormCfg = *o.gormConfig
 	}
+	if gormCfg.Logger == nil {
+		gormCfg.Logger = o.logger
+	}
+	if gormCfg.Logger == nil {
+		gormCfg.Logger = resolveLogger(cfg.LogLevel) // GORM's own default logs parameter values
+	}
+	gormCfg.DisableAutomaticPing = true // it ignores ctx; the ping below does not
 
 	var db *gorm.DB
 	var lastErr error
@@ -66,7 +70,7 @@ func Connect(ctx context.Context, dialector gorm.Dialector, cfg Config, opts ...
 		default:
 		}
 
-		db, lastErr = gorm.Open(dialector, gormCfg)
+		db, lastErr = gorm.Open(dialector, &gormCfg)
 		if lastErr == nil {
 			sqlDB, err := db.DB()
 			if err == nil {
@@ -89,6 +93,10 @@ func Connect(ctx context.Context, dialector gorm.Dialector, cfg Config, opts ...
 			} else {
 				lastErr = err
 			}
+		}
+
+		if ctx.Err() != nil {
+			return nil, stderr.Wrap(stderr.CodeTimeout, ctx.Err(), "database connection cancelled or timed out")
 		}
 
 		stdlog.WithContext(ctx).Warn(driverName+" connection failed, retrying",

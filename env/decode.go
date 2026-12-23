@@ -147,7 +147,7 @@ func allocateSections(v *viper.Viper, val reflect.Value, parentPath string) {
 
 // sectionIsSet reports whether a source sets any value of the nested struct type t at path.
 func sectionIsSet(v *viper.Viper, path string, t reflect.Type) bool {
-	for _, f := range leafFields([]string{path}, nil, t) {
+	for _, f := range leafFields([]string{path}, nil, nil, t) {
 		if v.IsSet(f.key) {
 			return true
 		}

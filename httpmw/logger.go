@@ -3,6 +3,7 @@ package httpmw
 import (
 	"bufio"
 	"context"
+	"errors"
 	"net"
 	"net/http"
 	"strings"
@@ -69,14 +70,17 @@ func (w *statusWriter) Write(b []byte) (int, error) {
 }
 
 // Flush forwards to the underlying writer so SSE and chunked responses keep streaming.
-func (w *statusWriter) Flush() {
-	if f, ok := w.ResponseWriter.(http.Flusher); ok {
-		if !w.wroteHeader {
-			w.status = http.StatusOK
-			w.wroteHeader = true
-		}
-		f.Flush()
+func (w *statusWriter) Flush() { _ = w.FlushError() }
+
+// FlushError is Flush for http.ResponseController. It also finds a flusher behind writers that only have
+// Unwrap, and reports http.ErrNotSupported if there is none.
+func (w *statusWriter) FlushError() error {
+	err := http.NewResponseController(w.ResponseWriter).Flush()
+	if !w.wroteHeader && !errors.Is(err, http.ErrNotSupported) {
+		w.status = http.StatusOK
+		w.wroteHeader = true
 	}
+	return err
 }
 
 // Hijack forwards to the underlying writer so WebSocket upgrades work through the logger.

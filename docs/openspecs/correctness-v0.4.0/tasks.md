@@ -74,3 +74,14 @@ Seventh review:
 - [x] 51. `httpserver`: flushed and body-less error answers
 - [x] 52. `stdlog`: `WithGroup("")`, credentials without a host before a comma
 - [x] 53. `make verify` after the seventh review
+
+Eighth review:
+
+- [x] 54. `queue/kafka`: retry instead of skipping, config checks, async failures logged
+- [x] 55. `database`: startup deadline, placeholders in SQL logs, cursor order, offset overflow
+- [x] 56. `env`: recursive types; `cache`: caller deadlines
+- [x] 57. `httpmw`, `stdres`, `stdgin`: flush through `Unwrap`, `Vary`, encoding failures
+- [x] 58. `iam`: provider outages, errors on fallback roles
+- [x] 59. `monitor`: panics, custom registry, Sentry sample rate
+- [x] 60. `lock`: documented limits; `make mocks-check` exit code
+- [x] 61. `make verify` after the eighth review

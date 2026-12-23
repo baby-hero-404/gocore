@@ -6,6 +6,7 @@ High-throughput, durable Kafka producer wrapper for Go microservices powered by 
 - Strong durability: Configurable ACKs, default `-1` (WaitForAll replicas).
 - Fluent JSON marshalling via `PublishJSON(ctx, key, data)`.
 - Batching controls (`BatchSize`, `BatchTimeout`).
+- Optional background writes (`Async`, `WithAsync`). They are best effort: `Publish` returns before the broker answers, and a later failure is only logged as `kafka async delivery failed`.
 - Pre-built `producermock.Producer` for testing downstream business handlers.
 
 ## Usage

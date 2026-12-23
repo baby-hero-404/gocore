@@ -86,6 +86,6 @@ After a panic the error body goes to the writer that was in place before the pan
 ## CORS and request IDs
 
 * CORS is off until `AllowOrigins` is set.
-* A request is given CORS headers only when it carries an `Origin` header. An origin listed in `AllowOrigins` is echoed back (with `Vary: Origin`, and `Access-Control-Allow-Credentials: true` if `AllowCredentials` is set).
+* A request is given CORS headers only when it carries an `Origin` header. An origin listed in `AllowOrigins` is echoed back (with `Access-Control-Allow-Credentials: true` if `AllowCredentials` is set). Every response gets `Vary: Origin` while CORS is on, so a shared cache does not serve a response without CORS headers to a browser.
 * A `"*"` entry answers any other origin with the literal `*` and **never** with credentials; to allow credentialed cross-origin calls, list the origins explicitly. Origins that match nothing receive no CORS headers.
 * `X-Request-ID` is reused only if it is at most 128 characters from `A-Z a-z 0-9 - _ . : / + = @`; otherwise a fresh UUID replaces it.

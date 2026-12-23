@@ -326,3 +326,34 @@ func TestLoad_IgnoresTagsOfUnexportedFields(t *testing.T) {
 		t.Errorf("Region = %q, want eu", got)
 	}
 }
+
+type linkedConfig struct {
+	Port int           `mapstructure:"port"`
+	Next *linkedConfig `mapstructure:"next"`
+	Peer struct {
+		Host string        `mapstructure:"host"`
+		Back *linkedConfig `mapstructure:"back"`
+	} `mapstructure:"peer"`
+}
+
+func TestLoad_RecursiveType(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "c.yaml")
+	if err := os.WriteFile(file, []byte("port: 1\nnext:\n  port: 2\n  next:\n    port: 3\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("LINKED_PEER_HOST", "h")
+
+	var cfg linkedConfig
+	if err := Load("LINKED", &cfg, WithConfigFile(file)); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Port != 1 || cfg.Peer.Host != "h" || cfg.Next == nil || cfg.Next.Port != 2 || cfg.Next.Next == nil || cfg.Next.Next.Port != 3 {
+		t.Errorf("cfg = %+v", cfg)
+	}
+
+	t.Setenv("LINKED_PORT", "x")
+	var bad linkedConfig
+	if err := Load("LINKED", &bad, WithConfigFile(file)); err == nil || !strings.Contains(err.Error(), "LINKED_PORT must be a valid int") {
+		t.Errorf("err = %v", err)
+	}
+}

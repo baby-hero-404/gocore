@@ -171,6 +171,8 @@ func TestOAuth2Validator_Cases(t *testing.T) {
 		"array":    {200, `["s1"]`},
 		"rejected": {403, ``},
 		"badjson":  {200, `{`},
+		"down":     {503, ``},
+		"limited":  {429, ``},
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		resp, ok := statuses[r.Header.Get("Authorization")[len("Bearer "):]]
@@ -199,6 +201,8 @@ func TestOAuth2Validator_Cases(t *testing.T) {
 		{"blank token", OAuth2Config{UserInfoURL: srv.URL}, " ", "", stderr.CodeUnauthorized},
 		{"missing url", OAuth2Config{}, "ok-sub", "", stderr.CodeInternal},
 		{"provider rejects", OAuth2Config{UserInfoURL: srv.URL}, "rejected", "", stderr.CodeUnauthorized},
+		{"provider down", OAuth2Config{UserInfoURL: srv.URL}, "down", "", stderr.CodeUnavailable},
+		{"provider rate limit", OAuth2Config{UserInfoURL: srv.URL}, "limited", "", stderr.CodeUnavailable},
 		{"malformed body", OAuth2Config{UserInfoURL: srv.URL}, "badjson", "", stderr.CodeInternal},
 		{"unreachable provider", OAuth2Config{UserInfoURL: "http://127.0.0.1:1", Timeout: 200 * time.Millisecond}, "ok-sub", "", stderr.CodeUnavailable},
 		{"invalid url", OAuth2Config{UserInfoURL: "http://bad host/"}, "ok-sub", "", stderr.CodeInternal},

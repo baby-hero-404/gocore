@@ -11,7 +11,8 @@ type Consumer interface {
 	CommitMessages(ctx context.Context, msgs ...Message) error
 
 	// Subscribe runs an automatic consumption loop invoking handler for each message.
-	// Offsets are committed automatically if handler returns nil.
+	// Offsets are committed automatically if handler returns nil; otherwise the same message is retried
+	// with a growing delay and no later message is handled. Call it once per Consumer.
 	Subscribe(ctx context.Context, handler Handler) error
 
 	// Close safely closes the consumer reader connection.

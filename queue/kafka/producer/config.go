@@ -9,7 +9,7 @@ type Config struct {
 	BatchSize    int           `mapstructure:"batch_size" json:"batch_size"`
 	BatchTimeout time.Duration `mapstructure:"batch_timeout" json:"batch_timeout"`
 	RequiredAcks int           `mapstructure:"required_acks" json:"required_acks"`
-	Async        bool          `mapstructure:"async" json:"async"`
+	Async        bool          `mapstructure:"async" json:"async"` // best effort, see WithAsync
 }
 
 // DefaultConfig returns safe production defaults for Kafka producer.

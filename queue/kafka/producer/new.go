@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/baby-hero-404/gocore/stderr"
+	"github.com/baby-hero-404/gocore/stdlog"
 	"github.com/segmentio/kafka-go"
 )
 
@@ -48,6 +49,15 @@ func New(cfg Config, opts ...Option) (Producer, error) {
 		BatchTimeout: cfg.BatchTimeout,
 		RequiredAcks: kafka.RequiredAcks(cfg.RequiredAcks),
 		Async:        po.async,
+	}
+
+	if po.async {
+		// Publish has returned by now, so the log is the only place where this failure shows.
+		writer.Completion = func(msgs []kafka.Message, err error) {
+			if err != nil {
+				stdlog.Error("kafka async delivery failed", "topic", cfg.Topic, "messages", len(msgs), "error", err.Error())
+			}
+		}
 	}
 
 	return &impl{

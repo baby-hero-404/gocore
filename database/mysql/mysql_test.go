@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"testing"
 	"time"
 
@@ -65,5 +66,52 @@ func TestWrapError_DriverErrors(t *testing.T) {
 				t.Errorf("code = %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+// silentServer accepts connections and never answers, like a host behind a broken load balancer.
+func silentServer(t *testing.T) string {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			t.Cleanup(func() { _ = conn.Close() })
+		}
+	}()
+	return ln.Addr().String()
+}
+
+func TestOpen_DeadlineCoversTheVersionQuery(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	cfg := database.Config{DSN: "user:pass@tcp(" + silentServer(t) + ")/test", LogLevel: "silent"}
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := Open(ctx, cfg)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if got := code(t, err); got != stderr.CodeTimeout {
+			t.Errorf("code = %v, want CodeTimeout", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Open ignored the context deadline")
+	}
+}
+
+func TestOpen_InvalidDSN(t *testing.T) {
+	db, err := Open(context.Background(), database.Config{DSN: "not a dsn", RetryAttempts: 1, LogLevel: "silent"})
+	if db != nil || code(t, err) != stderr.CodeUnavailable {
+		t.Errorf("db=%v err=%v, want CodeUnavailable", db, err)
 	}
 }

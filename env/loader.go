@@ -24,6 +24,9 @@ import (
 // Values already in target act as defaults: a field keeps its value when no source sets it.
 // An environment variable set to an empty string counts as unset unless WithAllowEmpty is given.
 //
+// A struct type may contain itself through a pointer (Next *Config). The nested values are read from the
+// config file; an environment variable only overrides those that the file sets.
+//
 // Errors never contain configuration values, which may be secrets. A value that cannot be decoded and a
 // file that cannot be parsed are therefore reported without the underlying error.
 func Load(prefix string, target any, opts ...Option) error {
@@ -75,7 +78,7 @@ func Load(prefix string, target any, opts ...Option) error {
 	}
 
 	// 3. Bind all struct keys recursively so Viper recognizes env vars even without a file
-	fields := leafFields(nil, nil, val.Elem().Type())
+	fields := leafFields(nil, nil, nil, val.Elem().Type())
 	for _, f := range fields {
 		_ = v.BindEnv(f.key)
 	}
@@ -153,11 +156,16 @@ type leafField struct {
 }
 
 // leafFields lists the values of struct type t recursively, so Viper can bind an environment variable
-// to each of them even without a config file.
-func leafFields(parentParts []string, parentIndex []int, t reflect.Type) []leafField {
+// to each of them even without a config file. It does not enter a struct type that is one of its own
+// parents: such a type (Next *Config) has no end.
+func leafFields(parentParts []string, parentIndex []int, parentTypes []reflect.Type, t reflect.Type) []leafField {
 	if t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
+	if slices.Contains(parentTypes, t) {
+		return nil
+	}
+	parentTypes = append(slices.Clone(parentTypes), t)
 	var out []leafField
 	for i := 0; i < t.NumField(); i++ {
 		field := t.Field(i)
@@ -178,7 +186,7 @@ func leafFields(parentParts []string, parentIndex []int, t reflect.Type) []leafF
 		}
 
 		if fieldType.Kind() == reflect.Struct {
-			out = append(out, leafFields(parts, index, fieldType)...)
+			out = append(out, leafFields(parts, index, parentTypes, fieldType)...)
 		} else {
 			out = append(out, leafField{key: strings.Join(parts, "."), index: index, typ: fieldType})
 		}

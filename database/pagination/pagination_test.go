@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -12,6 +14,7 @@ import (
 	"github.com/baby-hero-404/gocore/stderr"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 	"gorm.io/gorm/logger"
 )
 
@@ -404,5 +407,55 @@ func TestSort_QualifiedColumnAndValidation(t *testing.T) {
 				t.Fatalf("col %q: err=%v ok=%v", tt.col, err, tt.ok)
 			}
 		})
+	}
+}
+
+func TestCursor_ReplacesAnOrderAlreadyOnTheQuery(t *testing.T) {
+	sorts := []Sort{{Column: "id"}}
+	codec, err := NewCodec(testKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	orders := map[string]any{
+		"string":     "id DESC",
+		"column":     clause.OrderByColumn{Column: clause.Column{Name: "a"}, Desc: true},
+		"expression": clause.OrderBy{Expression: clause.Expr{SQL: "b DESC"}},
+	}
+	for name, order := range orders {
+		t.Run(name, func(t *testing.T) {
+			db := newDB(t, 10).Order(order)
+			q := CursorQuery[row]{Sorts: sorts, Key: keyOf(sorts)}
+			req := CursorRequest{Limit: 3}
+			var ids []int64
+			for range 10 {
+				page, err := Cursor(context.Background(), db, codec, q, req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, r := range page.Items {
+					ids = append(ids, r.ID)
+				}
+				if !page.HasMore {
+					break
+				}
+				req.Cursor = page.NextCursor
+			}
+			if want := []int64{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}; !slices.Equal(ids, want) {
+				t.Errorf("ids = %v, want %v", ids, want)
+			}
+		})
+	}
+}
+
+func TestOffset_PageBeyondTheRangeIsEmpty(t *testing.T) {
+	db := newDB(t, 10)
+	for _, page := range []int{5, math.MaxInt/3 + 2, math.MaxInt} {
+		got, err := Offset[row](context.Background(), db, OffsetQuery{Sorts: []Sort{{Column: "id"}}}, OffsetRequest{Page: page, PageSize: 3})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got.Items) != 0 || got.Total != 10 || got.TotalPages != 4 {
+			t.Errorf("page %d: %d items, total %d, pages %d; want no items", page, len(got.Items), got.Total, got.TotalPages)
+		}
 	}
 }
